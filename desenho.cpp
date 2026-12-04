@@ -1,108 +1,61 @@
 // desenho.cpp
-// Desenho de texto direto na ImagemRGB (fonte 5x7 própria), para escrever o nome da espécie
-// sobre cada folha sem depender de funções de desenho do OpenCV.
+// Escreve textos sobre a ImagemRGB (número e nome da espécie sobre cada folha, etiquetas das
+// miniaturas do agrupamento) usando a função putText do OpenCV.
 #include <string>
 #include <vector>
+#include <opencv2/imgproc.hpp>
 
 using namespace std;
+using namespace cv;
+
+// a fonte do OpenCV com tamanho 1.0 tem cerca de 22 px de altura; com este fator, cada
+// unidade de "escala" equivale a 7 px de altura de letra
+const double FATOR_TAMANHO_FONTE = 7.0 / 22.0;
 
 // texto a ser escrito sobre a imagem
 struct Rotulo {
-    string texto;     // maiúsculas, dígitos e espaço
+    string texto;     // número + nome da espécie
     int x, y;         // centro do texto, em pixels da imagem
 };
 
-// desenho de cada caractere: 35 posições = 7 linhas de 5 colunas, lidas da esquerda
-// para a direita e de cima para baixo ('#' = pixel aceso, '.' = apagado)
-static const char* glifo(char c) {
-    switch (c) {
-        case 'A': return ".###.#...##...#######...##...##...#";
-        case 'C': return ".###.#...##....#....#....#...#.###.";
-        case 'D': return "####.#...##...##...##...##...#####.";
-        case 'E': return "######....#....####.#....#....#####";
-        case 'F': return "######....#....####.#....#....#....";
-        case 'G': return ".###.#...##....#.####...##...#.###.";
-        case 'H': return "#...##...##...#######...##...##...#";
-        case 'I': return ".###...#....#....#....#....#...###.";
-        case 'L': return "#....#....#....#....#....#....#####";
-        case 'M': return "#...###.###.#.##.#.##...##...##...#";
-        case 'O': return ".###.#...##...##...##...##...#.###.";
-        case 'P': return "####.#...##...#####.#....#....#....";
-        case 'Q': return ".###.#...##...##...##.#.##..#..##.#";
-        case 'R': return "####.#...##...#####.#.#..#..#.#...#";
-        case 'S': return ".#####....#.....###.....#....#####.";
-        case 'T': return "#####..#....#....#....#....#....#..";
-        case 'U': return "#...##...##...##...##...##...#.###.";
-        case 'V': return "#...##...##...##...##...#.#.#...#..";
-        case '0': return ".###.#...##..###.#.###..##...#.###.";
-        case '1': return "..#...##....#....#....#....#...###.";
-        case '2': return ".###.#...#....#...#...#...#...#####";
-        case '3': return "####.....#....#.###.....#....#####.";
-        case '4': return "...#...##..#.#.#..#.#####...#....#.";
-        case '5': return "######....####.....#....##...#.###.";
-        case '6': return ".###.#....#....####.#...##...#.###.";
-        case '7': return "#####....#...#...#...#....#....#...";
-        case '8': return ".###.#...##...#.###.#...##...#.###.";
-        case '9': return ".###.#...##...#.####....#....#.###.";
-        default: return nullptr;  // espaço e caracteres desconhecidos
-    }
-}
+// escreve o texto centrado em (centro_x, centro_y) sobre um retângulo escurecido
+// escala = tamanho da letra (cada unidade = 7 px de altura)
+void escreverTexto(ImagemRGB& imagem, const string& texto, int centro_x, int centro_y, int escala, const uint8_t cor[3]) {
+    // Mat que aponta para os mesmos bytes da ImagemRGB (não copia nada), então o que o OpenCV
+    // desenhar nele já fica na imagem. A cor é gravada canal a canal, então R, G, B continua valendo.
+    Mat imagem_opencv(imagem.altura, imagem.largura, CV_8UC3, imagem.dados.data());
 
-// escreve o texto centrado em (cx, cy) sobre um retângulo escuro
-// escala = tamanho de cada "pixel" da fonte; cada caractere ocupa 6 colunas (5 + 1 de espaço)
-void escreverTexto(ImagemRGB& imagem, const string& texto, int cx, int cy, int escala, const uint8_t cor[3]) {
-    int larguraTexto = (int)texto.size() * 6 * escala - escala;
-    int alturaTexto = 7 * escala;
-    int x0 = cx - larguraTexto / 2;
-    int y0 = cy - alturaTexto / 2;
+    double tamanho_fonte = escala * FATOR_TAMANHO_FONTE;
+    int espessura = max(1, escala / 2);
     int margem = escala * 2;
 
-    // escurece o fundo do texto (divide cada canal por 4) para dar contraste
-    for (int y = y0 - margem; y < y0 + alturaTexto + margem; y++) {
-        for (int x = x0 - margem; x < x0 + larguraTexto + margem; x++) {
-            if (x < 0 || y < 0 || x >= imagem.largura || y >= imagem.altura) {
-                continue;
-            }
-            uint8_t* p = imagem.pixel(x, y);
-            p[0] = p[0] / 4;
-            p[1] = p[1] / 4;
-            p[2] = p[2] / 4;
-        }
+    // tamanho que o texto vai ocupar, para poder centralizá-lo
+    int linha_base = 0;
+    Size tamanho_texto = getTextSize(texto, FONT_HERSHEY_SIMPLEX, tamanho_fonte, espessura, &linha_base);
+    // putText recebe o canto inferior esquerdo do texto
+    Point origem(centro_x - tamanho_texto.width / 2, centro_y + tamanho_texto.height / 2);
+
+    // escurece o fundo do texto (divide cada canal por 4) para dar contraste;
+    // a interseção com o retângulo da imagem evita sair dos limites
+    // (a linha de base não entra na altura, pois maiúsculas e dígitos não descem abaixo dela)
+    Rect fundo(origem.x - margem, origem.y - tamanho_texto.height - margem,
+               tamanho_texto.width + 2 * margem, tamanho_texto.height + 2 * margem);
+    fundo = fundo & Rect(0, 0, imagem_opencv.cols, imagem_opencv.rows);
+    if (fundo.area() > 0) {
+        imagem_opencv(fundo) /= 4;
     }
 
-    // pinta cada pixel aceso do glifo como um quadrado escala x escala
-    for (int i = 0; i < (int)texto.size(); i++) {
-        const char* g = glifo(texto[i]);
-        if (!g) {
-            continue;
-        }
-        for (int linha = 0; linha < 7; linha++) {
-            for (int col = 0; col < 5; col++) {
-                if (g[linha * 5 + col] != '#') {
-                    continue;
-                }
-                for (int dy = 0; dy < escala; dy++) {
-                    for (int dx = 0; dx < escala; dx++) {
-                        int x = x0 + i * 6 * escala + col * escala + dx;
-                        int y = y0 + linha * escala + dy;
-                        if (x < 0 || y < 0 || x >= imagem.largura || y >= imagem.altura) {
-                            continue;
-                        }
-                        uint8_t* p = imagem.pixel(x, y);
-                        p[0] = cor[0];
-                        p[1] = cor[1];
-                        p[2] = cor[2];
-                    }
-                }
-            }
-        }
-    }
+    putText(imagem_opencv, texto, origem, FONT_HERSHEY_SIMPLEX, tamanho_fonte, Scalar(cor[0], cor[1], cor[2]), espessura, LINE_AA);
 }
 
 // tamanho de letra proporcional à imagem (mínimo 2)
 int escalaTexto(ImagemRGB& imagem) {
-    int e = imagem.largura / 400;
-    return e < 2 ? 2 : e;
+    int escala = imagem.largura / 400;
+    if (escala < 2){
+        return 2;
+    } else {
+        return escala;
+    }
 }
 
 // escreve todos os rótulos em amarelo

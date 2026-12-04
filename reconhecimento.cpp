@@ -13,10 +13,11 @@
 
 using namespace std;
 
-// espécies reconhecidas: o índice no vetor é a classe usada pela rede neural
+// espécies reconhecidas, o índice no vetor é a classe usada pela rede neural
+// os nomes ficam sem acento (ASCII), pois é assim que aparecem nos CSVs e no terminal
 const int N_ESPECIES = 6;
-const char* NOMES_ESPECIES[N_ESPECIES] = {"Folhado", "Araçá", "Quaresmeira", "Pessegueiro", "Coleus", "Uva do mato"};
-const char* NOMES_ASCII[N_ESPECIES] = {"FOLHADO", "ARACA", "QUARESMEIRA", "PESSEGUEIRO", "COLEUS", "UVA DO MATO"};  // para a fonte própria (sem acentos)
+const char* NOMES_ESPECIES[N_ESPECIES] = {"Folhado", "Araca", "Quaresmeira", "Pessegueiro", "Coleus", "Uva do mato"};
+const char* NOMES_ASCII[N_ESPECIES] = {"FOLHADO", "ARACA", "QUARESMEIRA", "PESSEGUEIRO", "COLEUS", "UVA DO MATO"};  // nomes em maiúsculas escritos sobre as folhas
 
 // uma folha rotulada usada no treino
 struct Amostra {
@@ -24,10 +25,10 @@ struct Amostra {
     int indice = 0;
     int especie = -1;
     int grupo = -1; // folha fisica (4a coluna do CSV, se for numero); -1 = desconhecido
-    vector<double> d;
+    vector<double> descritor;
 };
 
-// resultado completo de uma imagem: segmentação + descritores + espécie e confiança por folha
+// resultado completo de uma imagem (segmentação + descritores + espécie e confiança por folha)
 struct Reconhecimento {
     ResultadoAnalise analise;
     vector<vector<double>> descritores;
@@ -35,23 +36,13 @@ struct Reconhecimento {
     vector<double> confianca;
 };
 
-// "Araçá", "araca", "ARACA " -> "araca" (aceita UTF-8 do ç e do á)
-// usada para comparar nomes de espécies sem depender de acentos, maiúsculas ou espaços
+// "Araca", "araca", "ARACA " -> "araca" (mantém só letras e dígitos, em minúsculas)
+// usada para comparar nomes de espécies sem depender de maiúsculas ou espaços
 static string normalizarNome(const string& texto) {
     string saida;
     for (size_t i = 0; i < texto.size(); i++) {
         unsigned char caractere = (unsigned char)texto[i];
-        // 0xC3 é o primeiro byte das letras acentuadas em UTF-8; o byte seguinte diz qual é a letra
-        if (caractere == 0xC3 && i + 1 < texto.size()) {
-            unsigned char seguinte = (unsigned char)texto[++i];
-            if (seguinte == 0xA7 || seguinte == 0x87) {
-                saida += 'c';
-            } else if (seguinte == 0xA1 || seguinte == 0xA0 || seguinte == 0xA3 || seguinte == 0x81) {
-                saida += 'a';
-            } else if (seguinte == 0xA9 || seguinte == 0x89) {
-                saida += 'e';
-            }
-        } else if (isalnum(caractere)) {
+        if (isalnum(caractere)) {
             saida += (char)tolower(caractere);
         }
     }
@@ -81,9 +72,9 @@ vector<Amostra> carregarAmostras(const string& csv, const string& diretorio, int
         return amostras;
     }
 
-    map<string, vector<pair<int, int>>> porArquivo;   // arquivo -> (indice, especie)
-    map<string, map<int, int>> grupoPorFolha;         // arquivo -> (indice -> grupo), -1 se nao informado
-    vector<string> ordem;                             // arquivos na ordem em que aparecem no CSV
+    map<string, vector<pair<int, int>>> por_arquivo;   // arquivo -> (indice, especie)
+    map<string, map<int, int>> grupo_por_folha;        // arquivo -> (indice -> grupo), -1 se nao informado
+    vector<string> ordem;                              // arquivos na ordem em que aparecem no CSV
     string linha;
     while (getline(entrada, linha)) {
         if (!linha.empty() && linha.back() == '\r') {
@@ -98,29 +89,29 @@ vector<Amostra> carregarAmostras(const string& csv, const string& diretorio, int
             }
         }
         stringstream leitor(linha);
-        string arquivo, indice, especie, grupoTxt;
+        string arquivo, indice, especie, grupo_texto;
         getline(leitor, arquivo, ';');
         getline(leitor, indice, ';');
         getline(leitor, especie, ';');
-        getline(leitor, grupoTxt, ';');   // 4a coluna: numero do grupo; texto (ex.: "palpite") e ignorado
+        getline(leitor, grupo_texto, ';');   // 4a coluna, numero do grupo; texto (por exemplo "palpite") e ignorado
         int grupo = -1;
-        if (!grupoTxt.empty() && all_of(grupoTxt.begin(), grupoTxt.end(), [](unsigned char caractere) { return isdigit(caractere) != 0; })) {
-            grupo = atoi(grupoTxt.c_str());
+        if (!grupo_texto.empty() && all_of(grupo_texto.begin(), grupo_texto.end(), [](unsigned char caractere) { return isdigit(caractere) != 0; })) {
+            grupo = atoi(grupo_texto.c_str());
         }
         // linha de cabeçalho
         if (normalizarNome(arquivo) == "arquivo") {
             continue;
         }
-        int e = indiceEspecie(especie);
-        if (e < 0) {
+        int indice_especie = indiceEspecie(especie);
+        if (indice_especie < 0) {
             cout << "Especie desconhecida na linha: " << linha << endl;
             continue;
         }
-        if (!porArquivo.count(arquivo)) {
+        if (!por_arquivo.count(arquivo)) {
             ordem.push_back(arquivo);
         }
-        porArquivo[arquivo].push_back({atoi(indice.c_str()), e});
-        grupoPorFolha[arquivo][atoi(indice.c_str())] = grupo;
+        por_arquivo[arquivo].push_back({atoi(indice.c_str()), indice_especie});
+        grupo_por_folha[arquivo][atoi(indice.c_str())] = grupo;
     }
 
     // cada foto é segmentada uma única vez; depois pega as folhas rotuladas dela
@@ -133,43 +124,55 @@ vector<Amostra> carregarAmostras(const string& csv, const string& diretorio, int
         ResultadoAnalise analise = analisarImagem(imagem, limiar, true);
         CorFundo fundo = estimarFundo(imagem, analise.folhas);
 
-        for (auto& par : porArquivo[arquivo]) {
+        for (auto& par : por_arquivo[arquivo]) {
             // o índice no CSV começa em 1 (o mesmo número desenhado sobre a folha)
             if (par.first < 1 || par.first > (int)analise.folhas.size()) {
                 cout << "Aviso: " << arquivo << " so tem " << analise.folhas.size() << " folhas, indice " << par.first << " ignorado" << endl;
                 continue;
             }
-            Amostra a;
-            a.arquivo = arquivo;
-            a.indice = par.first;
-            a.especie = par.second;
-            a.grupo = grupoPorFolha[arquivo][par.first];
-            a.d = calcularDescritores(imagem, analise.folhas[par.first - 1], fundo);
-            amostras.push_back(a);
+            Amostra amostra;
+            amostra.arquivo = arquivo;
+            amostra.indice = par.first;
+            amostra.especie = par.second;
+            amostra.grupo = grupo_por_folha[arquivo][par.first];
+            amostra.descritor = calcularDescritores(imagem, analise.folhas[par.first - 1], fundo);
+            amostras.push_back(amostra);
         }
     }
     return amostras;
 }
 
-// imprime a matriz de confusão: linha = espécie real, coluna = espécie prevista
-static void imprimirConfusao(vector<vector<int>>& m) {
-    cout << setw(14) << "real \\ previsto";
-    for (int e = 0; e < N_ESPECIES; e++) {
-        cout << setw(13) << NOMES_ASCII[e];
-    }
-    cout << endl;
+// resume a matriz de confusão (matriz[real][previsto]) com uma linha por espécie real,
+// mostrando acertos / total, porcentagem e as espécies com que ela foi confundida (os zeros são omitidos)
+static void imprimirConfusao(vector<vector<int>>& matriz) {
     for (int real = 0; real < N_ESPECIES; real++) {
         int total = 0;
         for (int previsto = 0; previsto < N_ESPECIES; previsto++) {
-            total += m[real][previsto];
+            total += matriz[real][previsto];
         }
-        // espécie sem amostras: não imprime a linha
+        // espécie sem amostras, não imprime a linha
         if (!total) {
             continue;
         }
-        cout << setw(14) << NOMES_ASCII[real];
+
+        // acertos ficam na diagonal da matriz
+        int acertos = matriz[real][real];
+        string fracao = to_string(acertos) + "/" + to_string(total);
+        cout << "  " << left << setw(12) << NOMES_ASCII[real] << right << setw(7) << fracao << " (" << fixed << setprecision(1) << setw(5) << 100.0 * acertos / total << "%)";
+
+        // erros são o restante da linha, só onde há alguma folha
+        bool primeiro_erro = true;
         for (int previsto = 0; previsto < N_ESPECIES; previsto++) {
-            cout << setw(13) << m[real][previsto];
+            if (previsto == real || matriz[real][previsto] == 0) {
+                continue;
+            }
+            if (primeiro_erro) {
+                cout << "  errou como: ";
+                primeiro_erro = false;
+            } else {
+                cout << ", ";
+            }
+            cout << NOMES_ASCII[previsto] << " (" << matriz[real][previsto] << ")";
         }
         cout << endl;
     }

@@ -1,47 +1,46 @@
 // pipeline.cpp
 // Base do projeto: estruturas de imagem e as etapas que levam da foto colorida até a lista
 // de folhas encontradas (cinza -> limiarização -> morfologia -> componentes conexos -> fronteira).
+
 #include <algorithm>
 #include <cstdint>
 #include <vector>
 
 using namespace std;
 
-// coordenada inteira de um pixel
 struct Ponto {
     int x, y;
 };
 
-// imagem colorida: 3 bytes por pixel (R, G, B), guardados linha a linha
+// 3 bytes por pixel
 struct ImagemRGB {
     int largura = 0, altura = 0;
     vector<uint8_t> dados;
 
-    // ponteiro para os 3 bytes do pixel (x, y)
     uint8_t* pixel(int x, int y) {
         return &dados[(y * largura + x) * 3];
     }
 };
 
-// imagem em tons de cinza: 1 byte por pixel
+// 1 byte por pixel
 struct ImagemCinza {
     int largura, altura;
     vector<uint8_t> dados;
 };
 
-// imagem binária: 0 = fundo, 1 = folha
+// 0 = fundo, 1 = folha
 struct Binaria {
     int largura, altura;
     vector<uint8_t> dados;
 
     Binaria(int largura, int altura) : largura(largura), altura(altura), dados(largura * altura, 0) {}
 
-    // verifica se (x, y) está dentro da imagem
+    // dentro da imageam
     bool dentro(int x, int y) {
         return x >= 0 && y >= 0 && x < largura && y < altura;
     }
 
-    // valor do pixel; 0 caso esteja fora da imagem
+    // 0 caso esteja fora
     int get(int x, int y) {
         return dentro(x, y) ? dados[y * largura + x] : 0;
     }
@@ -52,27 +51,23 @@ struct Binaria {
     }
 };
 
-// elemento estruturante da morfologia: lista de deslocamentos em relação ao pixel central
 struct ElementoEstruturante {
     vector<Ponto> pontos;
 };
 
-// uma folha detectada na imagem
 struct Folha {
-    vector<Ponto> fronteira;            // fronteira em ordem de percurso (seguidor de fronteira)
-    vector<Ponto> contornoMorfologico;  // fronteira obtida pela morfologia (sem ordem)
-    vector<Ponto> pixels;               // todos os pixels da folha (coordenadas da imagem original)
+    vector<Ponto> fronteira, contornoMorfologico;
+    vector<Ponto> pixels; // todos os pixels da folha (coordenadas da imagem original)
     int area;
 };
 
-// resultado da análise de uma imagem: limiar usado e folhas encontradas
 struct ResultadoAnalise {
     int limiarUsado;
     vector<Folha> folhas;
 };
 
 // conversão de cada pixel RGB para grayscale
-// somente 1 intensidade (média ponderada pela sensibilidade do olho a cada cor)
+// somente 1 intensidade
 ImagemCinza transfGrayscale(ImagemRGB& imagem) {
     ImagemCinza imagemCinza;
     imagemCinza.largura = imagem.largura;
@@ -96,25 +91,18 @@ ImagemCinza transfGrayscaleCroma(ImagemRGB& imagem) {
     int quantidadePixels = imagem.largura * imagem.altura;
 
     for (int indice = 0; indice < quantidadePixels; indice++) {
-        int r = imagem.dados[3 * indice];
-        int g = imagem.dados[3 * indice + 1];
-        int b = imagem.dados[3 * indice + 2];
+        int r = imagem.dados[3 * indice], g = imagem.dados[3 * indice + 1], b = imagem.dados[3 * indice + 2];
         int croma = max(r, max(g, b)) - min(r, min(g, b));
         int valor = 255 - 2 * croma;
-        if (valor < 0) {
-            valor = 0;
-        }
-        // fica com o menor valor: intensidade ou croma (o que deixar o pixel mais escuro)
-        if (valor < imagemCinza.dados[indice]) {
-            imagemCinza.dados[indice] = (uint8_t)valor;
-        }
+        if (valor < 0) valor = 0;
+        if (valor < imagemCinza.dados[indice]) imagemCinza.dados[indice] = (uint8_t)valor;
     }
 
     return imagemCinza;
 }
 
 // limiar fixo
-// separa objeto e fundo e usa as bordas para identificar a cor do fundo
+// separa objeto e fundo  e usa as bordas para identificar a cor do fundo
 Binaria limiarizar(ImagemCinza& imagem, int limiar) {
     int largura = imagem.largura;
     int altura = imagem.altura;
@@ -177,7 +165,7 @@ ElementoEstruturante cruz3x3() {
     int coordenadas[5][2] = {{0, 0}, {-1, 0}, {1, 0}, {0, -1}, {0, 1}};
 
     for (int indice = 0; indice < 5; indice++) {
-        elemento.pontos.push_back({coordenadas[indice][0], coordenadas[indice][1]});
+        elemento.pontos.push_back({coordenadas[indice][0],coordenadas[indice][1]});
     }
 
     return elemento;
@@ -227,13 +215,13 @@ Binaria dilatacao(Binaria& imagem, ElementoEstruturante& elemento) {
     return resultado;
 }
 
-// abertura (erosão seguida de dilatação): remoção de pequenos ruídos
+// remoção de pequenos ruídos
 Binaria abertura(Binaria& imagem, ElementoEstruturante& elemento) {
     Binaria imagemTemporaria = erosao(imagem, elemento);
     return dilatacao(imagemTemporaria, elemento);
 }
 
-// fechamento (dilatação seguida de erosão): ajuste de pequenas falhas
+// ajuste de pequenas falhas
 Binaria fechamento(Binaria& imagem, ElementoEstruturante& elemento) {
     Binaria imagemTemporaria = dilatacao(imagem, elemento);
     return erosao(imagemTemporaria, elemento);
@@ -253,7 +241,7 @@ Binaria adicionarPad(Binaria& imagem, int margem) {
 }
 
 // componentes conexos
-// encontra todos os pixels de uma região conectada a partir de uma seed (busca em largura)
+// encontra todos os pixels de uma região conectada a partir de uma seed
 vector<int> componenteConectado(
     Binaria& imagem,
     int seed,
@@ -308,7 +296,7 @@ vector<int> componenteConectado(
     return indicesComponente;
 }
 
-// varre a imagem e realiza a conexão de componentes em cada folha ainda não visitada
+// varre a imagem e realização a conexão de componentes em cada folha ainda não visitada
 // agrupa os pixels em componentes distintos
 vector<vector<int>> rotularComponentes(Binaria& imagem, ElementoEstruturante& elemento) {
     vector<vector<int>> componentes;
@@ -365,11 +353,9 @@ Binaria extrairContorno(Binaria& imagem, ElementoEstruturante& elemento) {
 }
 
 // ordem dos vizinhos usada para percorrer os pixels da fronteira
-// (sentido horário, começando pelo vizinho da esquerda)
-Ponto VIZINHOS_8[8] = {{-1, 0}, {-1, -1}, {0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}};
+Ponto VIZINHOS_8[8] = {{-1, 0}, {-1, -1}, {0, -1}, {1, -1},{1, 0}, {1, 1}, {0, 1}, {-1, 1}};
 
 // localiza o próximo pixel da fronteira seguindo a ordem circular dos vizinhos
-// começa a busca logo depois do ponto anterior; devolve 0 se o pixel estiver isolado
 int proximoPontoFronteira(
     Binaria& imagem,
     Ponto pontoBase,
@@ -385,8 +371,8 @@ int proximoPontoFronteira(
         if (VIZINHOS_8[indice].x == deslocamentoX &&
             VIZINHOS_8[indice].y == deslocamentoY) {
             indiceInicial = indice;
-        break;
-            }
+            break;
+        }
     }
 
     if (indiceInicial < 0) {
@@ -409,8 +395,7 @@ int proximoPontoFronteira(
     return 0;
 }
 
-// seguidor de fronteira: percorre a fronteira externa do objeto
-// e devolve a sequencia de pontos encontrada
+// percorre a fronteira externa do objeto e devolve a sequencia de pontos encontrada
 vector<Ponto> seguirFronteira(Binaria& imagem) {
     Ponto pontoInicial = {-1, -1};
 
@@ -447,7 +432,7 @@ vector<Ponto> seguirFronteira(Binaria& imagem) {
     for (int iteracao = 0; iteracao < limiteIteracoes; iteracao++) {
         Ponto proximoPonto, novoPontoAnterior;
 
-        if (!proximoPontoFronteira(imagem, pontoAtual, pontoAnterior, proximoPonto, novoPontoAnterior)) {
+        if (!proximoPontoFronteira( imagem, pontoAtual, pontoAnterior, proximoPonto, novoPontoAnterior)) {
             break;
         }
 
@@ -464,8 +449,7 @@ vector<Ponto> seguirFronteira(Binaria& imagem) {
     return fronteira;
 }
 
-// função principal da segmentação: limpeza usando morfologia e extração das folhas
-// usarCroma = true trata pixels coloridos claros (ex.: coleus) como folha
+// segmentação, limpeza usando morfologia e extração das folhas
 ResultadoAnalise analisarImagem(ImagemRGB& imagem, int limiar, bool usarCroma = false) {
     ResultadoAnalise resultado;
     resultado.limiarUsado = limiar;
@@ -481,7 +465,7 @@ ResultadoAnalise analisarImagem(ImagemRGB& imagem, int limiar, bool usarCroma = 
     imagemBinaria = fechamento(imagemBinaria, elemento);
     imagemBinaria = preencherBuracos(imagemBinaria);
 
-    // identifica regiões conectadas e descarta componentes muito pequenos (< 0,5% da imagem)
+    // identifica regiões conectadas e descarta componentes muito pequenos
     vector<vector<int>> componentes = rotularComponentes(imagemBinaria, elemento);
     double areaMinima = 0.005 * imagem.largura * imagem.altura;
 
@@ -523,7 +507,7 @@ ResultadoAnalise analisarImagem(ImagemRGB& imagem, int limiar, bool usarCroma = 
         // percorrimento do contorno para obter uma sequencia ordenada da fronteira
         vector<Ponto> pontosFronteira = seguirFronteira(contorno);
         for (int indicePonto = 0; indicePonto < (int)pontosFronteira.size(); indicePonto++) {
-            folhaDetectada.fronteira.push_back({pontosFronteira[indicePonto].x - 2, pontosFronteira[indicePonto].y - 2});
+            folhaDetectada.fronteira.push_back({ pontosFronteira[indicePonto].x - 2, pontosFronteira[indicePonto].y - 2});
         }
 
         resultado.folhas.push_back(folhaDetectada);
