@@ -55,6 +55,11 @@ int indiceEspecie(const string& nome) {
     return -1;
 }
 
+// verdadeiro se o texto tem so digitos
+static bool soDigitos(const string& texto) {
+    return !texto.empty() && texto.find_first_not_of("0123456789") == string::npos;
+}
+
 // treino
 
 // le o csv de rotulos e calcula os descritores das folhas rotuladas
@@ -69,6 +74,7 @@ vector<Amostra> carregarAmostras(const string& csv, const string& diretorio, int
     map<string, vector<pair<int, int>>> por_arquivo; // arquivo -> (indice, especie)
     map<string, map<int, int>> grupo_por_folha; // arquivo -> (indice -> grupo)
     vector<string> ordem; // arquivos na ordem do CSV
+    // guarda espécie e grupo de cada linha do csv
     string linha;
     while (getline(entrada, linha)) {
         if (!linha.empty() && linha.back() == '\r') {
@@ -77,11 +83,8 @@ vector<Amostra> carregarAmostras(const string& csv, const string& diretorio, int
         if (linha.empty() || linha[0] == '#') {
             continue;
         }
-        for (char& caractere : linha) {
-            if (caractere == ',') {
-                caractere = ';';
-            }
-        }
+        // aceita ';' ou ',' como separador
+        replace(linha.begin(), linha.end(), ',', ';');
         stringstream leitor(linha);
         string arquivo, indice, especie, grupo_texto;
         getline(leitor, arquivo, ';');
@@ -89,7 +92,7 @@ vector<Amostra> carregarAmostras(const string& csv, const string& diretorio, int
         getline(leitor, especie, ';');
         getline(leitor, grupo_texto, ';'); // quarta coluna, numero do grupo
         int grupo = -1;
-        if (!grupo_texto.empty() && all_of(grupo_texto.begin(), grupo_texto.end(), [](unsigned char caractere) { return isdigit(caractere) != 0; })) {
+        if (soDigitos(grupo_texto)) {
             grupo = atoi(grupo_texto.c_str());
         }
         // linha de cabeçalho
@@ -104,8 +107,9 @@ vector<Amostra> carregarAmostras(const string& csv, const string& diretorio, int
         if (!por_arquivo.count(arquivo)) {
             ordem.push_back(arquivo);
         }
-        por_arquivo[arquivo].push_back({atoi(indice.c_str()), indice_especie});
-        grupo_por_folha[arquivo][atoi(indice.c_str())] = grupo;
+        int numero_folha = atoi(indice.c_str());
+        por_arquivo[arquivo].push_back({numero_folha, indice_especie});
+        grupo_por_folha[arquivo][numero_folha] = grupo;
     }
 
     // segmenta cada foto uma vez e pega as folhas rotuladas
@@ -124,6 +128,7 @@ vector<Amostra> carregarAmostras(const string& csv, const string& diretorio, int
                 cout << "Aviso: " << arquivo << " so tem " << analise.folhas.size() << " folhas, indice " << par.first << " ignorado" << endl;
                 continue;
             }
+            // monta a amostra com os descritores da folha
             Amostra amostra;
             amostra.arquivo = arquivo;
             amostra.indice = par.first;

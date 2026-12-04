@@ -190,6 +190,7 @@ static Rede treinarRede(const vector<vector<double>>& entradas, const vector<int
     double oculta[RNA_H];
     double probabilidades[RNA_C];
 
+    // cada época percorre todas as amostras
     for (int epoca = 1; epoca <= RNA_EPOCAS; epoca++) {
         fill(gradiente.begin(), gradiente.end(), 0.0);
 
@@ -202,10 +203,16 @@ static Rede treinarRede(const vector<vector<double>>& entradas, const vector<int
             acumularGradiente(rede, entrada, oculta, probabilidades, classes[i], peso[i], soma_pesos, gradiente);
         }
 
+        // atualiza os pesos no fim da época
         somarDecaimentoL2(rede, gradiente);
         passoAdam(rede, gradiente, adam, epoca);
     }
     return rede;
+}
+
+// chave da folha física (sem grupo, a amostra vira um grupo só dela)
+static long chaveDoGrupo(const Amostra& amostra, int indice) {
+    return amostra.grupo >= 0 ? amostra.grupo : CHAVE_GRUPO_DESCONHECIDO + indice;
 }
 
 // peso de cada amostra, para cada folha fisica e cada espécie pesarem o mesmo
@@ -214,15 +221,13 @@ static vector<double> pesosPorGrupo(const vector<Amostra>& amostras) {
 
     vector<long> chave(total_amostras);
     map<long, int> tamanho;
+    // quantas fotos cada folha fisica tem
     for (int i = 0; i < total_amostras; i++) {
-        if (amostras[i].grupo >= 0) {
-            chave[i] = amostras[i].grupo;
-        } else {
-            chave[i] = CHAVE_GRUPO_DESCONHECIDO + i;
-        }
+        chave[i] = chaveDoGrupo(amostras[i], i);
         tamanho[chave[i]]++;
     }
 
+    // quantas folhas fisicas cada espécie tem
     vector<set<long>> grupos_da_especie(N_ESPECIES);
     for (int i = 0; i < total_amostras; i++) {
         grupos_da_especie[amostras[i].especie].insert(chave[i]);
@@ -275,6 +280,7 @@ ModeloRNA treinarRNA(const vector<Amostra>& amostras, unsigned semente = 1) {
 
     calcularPadronizacao(amostras, modelo);
 
+    // padroniza as entradas e separa as classes
     vector<vector<double>> entradas(total_amostras, vector<double>(N_DESC));
     vector<int> classes(total_amostras);
     for (int i = 0; i < total_amostras; i++) {
@@ -376,6 +382,7 @@ ModeloRNA carregarRNA(const string& caminho) {
 
     modelo.media.assign(N_DESC, 0.0);
     modelo.desvio.assign(N_DESC, 1.0);
+    // le média, desvio e cada rede
     string rotulo;
     while (arquivo >> rotulo) {
         if (rotulo == "media") {

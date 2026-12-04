@@ -29,8 +29,7 @@ void escreverTexto(ImagemRGB& imagem, const string& texto, int centro_x, int cen
     Point origem(centro_x - tamanho_texto.width / 2, centro_y + tamanho_texto.height / 2);
 
     // escurece o fundo do texto sem sair da imagem
-    Rect fundo(origem.x - margem, origem.y - tamanho_texto.height - margem,
-               tamanho_texto.width + 2 * margem, tamanho_texto.height + 2 * margem);
+    Rect fundo(origem.x - margem, origem.y - tamanho_texto.height - margem, tamanho_texto.width + 2 * margem, tamanho_texto.height + 2 * margem);
     fundo = fundo & Rect(0, 0, imagem_opencv.cols, imagem_opencv.rows);
     if (fundo.area() > 0) {
         imagem_opencv(fundo) /= 4;
@@ -41,12 +40,7 @@ void escreverTexto(ImagemRGB& imagem, const string& texto, int centro_x, int cen
 
 // tamanho de letra proporcional ao tamanho da imagem, minimo 2
 int escalaTexto(ImagemRGB& imagem) {
-    int escala = imagem.largura / 400;
-    if (escala < 2){
-        return 2;
-    } else {
-        return escala;
-    }
+    return max(2, imagem.largura / 400);
 }
 
 // escreve todos os rótulos em amarelo

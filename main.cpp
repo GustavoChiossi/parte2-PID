@@ -67,31 +67,20 @@ void salvarResultado(ImagemRGB& imagem_original, Reconhecimento& reconhecimento,
 
 // modo --lote, processamento em sequencia
 int rodarLote(int limiar, Classificador& classificador) {
-    vector<fs::path> caminhos_imagens;
-
-    // localização + normalização da extensão (maisculas e minusculas)
-    for (auto& entrada : fs::directory_iterator("imagens")) {
-        string extensao = entrada.path().extension().string();
-        for (int indice = 0; indice < (int)extensao.size(); indice++) {
-            extensao[indice] = (char)tolower((unsigned char)extensao[indice]);
-        }
-        if (extensao == ".bmp") {
-            caminhos_imagens.push_back(entrada.path());
-        }
-    }
-
-    // ordenação dos caminhos para ter uma ordem previsível
-    sort(caminhos_imagens.begin(), caminhos_imagens.end());
+    // fotos .bmp da pasta imagens, em ordem alfabetica
+    vector<string> nomes_imagens = listarBmps("imagens");
 
     // criação arquivo csv para guardar os resultados
     fs::create_directories("saida");
     ofstream csv("saida/resultados.csv");
     csv << "arquivo;n_folhas;especie(pixels_fronteira)_por_folha\n";
 
-    for (int indice_imagem = 0; indice_imagem < (int)caminhos_imagens.size(); indice_imagem++) {
+    for (int indice_imagem = 0; indice_imagem < (int)nomes_imagens.size(); indice_imagem++) {
+        string nome_imagem = nomes_imagens[indice_imagem];
+        fs::path caminho_imagem = fs::path("imagens") / nome_imagem;
         ImagemRGB imagem;
-        if (!abrirImagem(caminhos_imagens[indice_imagem].string(), imagem)) {
-            cout << "Erro abertura imagem " << caminhos_imagens[indice_imagem] << endl;
+        if (!abrirImagem(caminho_imagem.string(), imagem)) {
+            cout << "Erro abertura imagem " << caminho_imagem << endl;
             continue;
         }
 
@@ -99,8 +88,8 @@ int rodarLote(int limiar, Classificador& classificador) {
         Reconhecimento reconhecimento = reconhecerImagem(imagem, limiar, classificador);
         vector<Folha>& folhas = reconhecimento.analise.folhas;
 
-        csv << caminhos_imagens[indice_imagem].filename().string() << ";" << folhas.size();
-        cout << caminhos_imagens[indice_imagem].filename().string() << ": " << folhas.size() << " folha(s) |";
+        csv << nome_imagem << ";" << folhas.size();
+        cout << nome_imagem << ": " << folhas.size() << " folha(s) |";
 
         // registra e exibe a espécie e a quantidade de pixels da fronteira de cada folha
         for (int indice_folha = 0; indice_folha < (int)folhas.size(); indice_folha++) {
@@ -114,7 +103,7 @@ int rodarLote(int limiar, Classificador& classificador) {
         cout << endl;
 
         // salvamento da imagem com as fronteiras contornadas
-        salvarResultado(imagem, reconhecimento, caminhos_imagens[indice_imagem].stem().string());
+        salvarResultado(imagem, reconhecimento, caminho_imagem.stem().string());
     }
 
     cout << "Tabela salva em saida/resultados.csv" << endl;
@@ -185,6 +174,7 @@ int main(int argc, char** argv) {
         return aplicarEspeciesDosGrupos("saida/grupos.csv", caminho_especies_grupos, "rotulos_grupos.csv");
     }
 
+    // carrega a rede treinada
     Classificador classificador = carregarClassificador(caminho_modelo_rna);
     if (!classificador.valido()) {
         cout << "Aviso: nenhum modelo encontrado ('" << caminho_modelo_rna << "'); as folhas serao apenas numeradas." << endl;
@@ -208,8 +198,8 @@ int main(int argc, char** argv) {
         getline(cin, caminho_imagem);
     }
 
+    // abre a imagem escolhida
     ImagemRGB imagem_original;
-
     if (!abrirImagem(caminho_imagem, imagem_original)) {
         cout << "Erro na abertura da imagem " << caminho_imagem << endl;
         return 1;
@@ -235,6 +225,7 @@ int main(int argc, char** argv) {
         vector<Rotulo> rotulo = {{textoRotulo(indice_folha, especie), centro.x, centro.y}};
         escreverRotulos(imagem_visualizacao, rotulo);
 
+        // informações da folha no terminal
         cout << "  Folha " << (indice_folha + 1) << ": " << nomeEspecie(especie);
         if (especie >= 0) {
             cout << " (confianca " << (int)(reconhecimento.confianca[indice_folha] * 100) << "%)";

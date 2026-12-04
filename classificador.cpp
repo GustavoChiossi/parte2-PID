@@ -45,14 +45,10 @@ Reconhecimento reconhecerImagem(ImagemRGB& imagem, int limiar, const Classificad
     return reconhecimento;
 }
 
-// chave da folha física (sem grupo, a amostra vira um grupo só dela)
-static long chaveDoGrupo(const Amostra& amostra, int indice) {
-    return amostra.grupo >= 0 ? amostra.grupo : CHAVE_GRUPO_DESCONHECIDO + indice;
-}
-
 // imprime acertos, matriz de confusão e erros
 static void relatorio(const string& titulo, const vector<Amostra>& amostras, const vector<int>& previsto, bool por_grupo) {
     int total_amostras = (int)amostras.size();
+    // monta a matriz de confusão e conta os acertos
     vector<vector<int>> matriz_confusao(N_ESPECIES, vector<int>(N_ESPECIES, 0));
     int acertos = 0;
     for (int i = 0; i < total_amostras; i++) {
@@ -100,6 +96,7 @@ static void relatorio(const string& titulo, const vector<Amostra>& amostras, con
 
 // treina a rede, grava o modelo e avalia deixando uma folha física de fora por vez
 int treinarEAvaliar(const string& csv, const string& diretorio, const string& saida_rna, int limiar) {
+    // le as folhas rotuladas do csv
     vector<Amostra> amostras = carregarAmostras(csv, diretorio, limiar);
     int total_amostras = (int)amostras.size();
     cout << total_amostras << " folhas rotuladas" << endl;
@@ -117,7 +114,7 @@ int treinarEAvaliar(const string& csv, const string& diretorio, const string& sa
 
     // avisos sobre o CSV
     if (tem_grupos) {
-        map<int, map<string, int>> por_foto;          // grupo -> (foto -> folhas)
+        map<int, map<string, int>> por_foto; // grupo -> (foto -> folhas)
         vector<set<int>> grupos_da_especie(N_ESPECIES);
         for (const Amostra& amostra : amostras) {
             if (amostra.grupo < 0) {
@@ -126,6 +123,7 @@ int treinarEAvaliar(const string& csv, const string& diretorio, const string& sa
             por_foto[amostra.grupo][amostra.arquivo]++;
             grupos_da_especie[amostra.especie].insert(amostra.grupo);
         }
+        // avisa se um grupo tem duas folhas da mesma foto
         for (auto& grupo : por_foto) {
             for (auto& foto : grupo.second) {
                 if (foto.second > 1) {
@@ -134,6 +132,7 @@ int treinarEAvaliar(const string& csv, const string& diretorio, const string& sa
                 }
             }
         }
+        // avisa se uma espécie tem um grupo apenas
         for (int e = 0; e < N_ESPECIES; e++) {
             if (grupos_da_especie[e].size() == 1) {
                 cout << "Aviso: so ha 1 grupo de " << NOMES_ESPECIES[e] << "; no teste por grupo essa especie nao tem exemplo no treino e sera errada por construcao." << endl;
@@ -167,6 +166,7 @@ int treinarEAvaliar(const string& csv, const string& diretorio, const string& sa
     }
     cout << "\nTeste " << (tem_grupos ? "leave-one-GROUP-out" : "leave-one-out") << ": " << dobras.size() << " rodadas" << flush;
 
+    // previsão de cada folha quando ela fica de fora do treino
     vector<int> teste_rna(total_amostras, -1);
     for (auto& dobra : dobras) {
         // treina sem a folha da rodada e testa nela
@@ -189,6 +189,7 @@ int treinarEAvaliar(const string& csv, const string& diretorio, const string& sa
     }
     cout << endl;
 
+    // mostra os dois relatorios
     cout << "\n=== nas proprias amostras de treino (otimista) ===";
     relatorio("RNA", amostras, treino_rna, false);
     cout << "\n=== teste " << (tem_grupos ? "leave-one-GROUP-out" : "leave-one-out")  << " (estimativa para folhas novas) ===";

@@ -40,11 +40,6 @@ struct Fusao {
     double distancia;
 };
 
-// verdadeiro se o texto tem so digitos
-static bool soDigitos(const string& texto) {
-    return !texto.empty() && texto.find_first_not_of("0123456789") == string::npos;
-}
-
 // lê um csv em linhas de 3 campos
 static vector<vector<string>> lerCsv(istream& entrada, bool aceitar_virgula) {
     vector<vector<string>> linhas;
@@ -221,12 +216,12 @@ static void coletarFolhas(const string& diretorio, int limiar_segmentacao, vecto
             continue;
         }
 
+        // segmenta a foto e estima o fundo
         ResultadoAnalise analise = analisarImagem(imagem, limiar_segmentacao, true);
         CorFundo fundo = estimarFundo(imagem, analise.folhas);
 
         // final do nome da foto, para a etiqueta
-        string nome_sem_extensao = filesystem::path(fotos[f]).stem().string();
-        string final_nome = nome_sem_extensao;
+        string final_nome = filesystem::path(fotos[f]).stem().string();
         if (final_nome.size() > 6) {
             final_nome = final_nome.substr(final_nome.size() - 6);
         }
@@ -238,6 +233,7 @@ static void coletarFolhas(const string& diretorio, int limiar_segmentacao, vecto
             Folha& folha = analise.folhas[i];
             vector<double> descritor = calcularDescritores(imagem, folha, fundo);
 
+            // dados da folha usados no agrupamento
             FolhaAg folha_agrupamento;
             folha_agrupamento.arquivo = fotos[f];
             folha_agrupamento.foto = f;
@@ -317,6 +313,7 @@ static vector<Fusao> agruparHierarquico(const vector<vector<double>>& distancias
         }
     }
 
+    // no começo cada folha é um grupo
     vector<int> tamanho(quantidade, 1);
     vector<char> ativo(quantidade, 1);
     vector<Fusao> fusoes;
@@ -344,6 +341,7 @@ static vector<Fusao> agruparHierarquico(const vector<vector<double>>& distancias
             break; // restam apenas pares bloqueados
         }
 
+        // registra a união dos dois grupos
         fusoes.push_back({melhor_i, melhor_j, melhor});
 
         // distancia média do novo grupo
@@ -356,6 +354,7 @@ static vector<Fusao> agruparHierarquico(const vector<vector<double>>& distancias
             char bloqueia = bloqueado[melhor_i][k] || bloqueado[melhor_j][k];
             bloqueado[melhor_i][k] = bloqueado[k][melhor_i] = bloqueia;
         }
+        // o grupo melhor_j passa a fazer parte do melhor_i
         tamanho[melhor_i] += tamanho[melhor_j];
         ativo[melhor_j] = 0;
     }
@@ -429,6 +428,7 @@ static bool salvarFolhaDeContato(vector<FolhaAg>& folhas, const vector<int>& mem
     int largura_celula = AG_LADO_MINIATURA + AG_MARGEM;
     int altura_celula = AG_LADO_MINIATURA + AG_FAIXA_TEXTO + AG_MARGEM;
 
+    // imagem cinza com espaço para todas as miniaturas
     ImagemRGB contato;
     contato.largura = colunas * largura_celula + AG_MARGEM;
     contato.altura = linhas * altura_celula + AG_MARGEM;
@@ -442,6 +442,7 @@ static bool salvarFolhaDeContato(vector<FolhaAg>& folhas, const vector<int>& mem
         int canto_x = AG_MARGEM + (i % AG_POR_LINHA) * largura_celula;
         int canto_y = AG_MARGEM + (i / AG_POR_LINHA) * altura_celula;
 
+        // copia a miniatura e pinta a faixa do texto embaixo dela
         for (int y = 0; y < AG_LADO_MINIATURA + AG_FAIXA_TEXTO; y++) {
             for (int x = 0; x < AG_LADO_MINIATURA; x++) {
                 uint8_t* destino = contato.pixel(canto_x + x, canto_y + y);
@@ -465,6 +466,7 @@ int agruparFolhas(const string& diretorio, int limiar_segmentacao, double limiar
     }
     filesystem::create_directories("saida");
 
+    // le todas as fotos e guarda cada folha
     vector<string> fotos;
     vector<FolhaAg> folhas;
     coletarFolhas(diretorio, limiar_segmentacao, fotos, folhas);
@@ -487,6 +489,7 @@ int agruparFolhas(const string& diretorio, int limiar_segmentacao, double limiar
         }
     }
 
+    // agrupa e escolhe onde cortar
     vector<Fusao> fusoes = agruparHierarquico(distancias_iniciais, foto_de);
 
     double limiar = limiar_distancia;
@@ -524,6 +527,7 @@ int agruparFolhas(const string& diretorio, int limiar_segmentacao, double limiar
     for (int g = 0; g < total_grupos; g++) {
         vector<int>& membros = grupos[g];
 
+        // fotos do grupo e maior distancia entre suas folhas
         set<int> fotos_do_grupo;
         double diametro = 0;
         for (size_t a = 0; a < membros.size(); a++) {
@@ -578,6 +582,7 @@ int aplicarEspeciesDosGrupos(const string& csv_grupos, const string& csv_especie
         return 1;
     }
 
+    // grava o novo csv de rotulos
     ofstream arquivo_saida(saida);
     arquivo_saida << "# gerado por --aplicar-grupos: arquivo;indice;especie;grupo\n";
     arquivo_saida << "arquivo;indice;especie;grupo\n";

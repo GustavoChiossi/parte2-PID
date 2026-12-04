@@ -1,5 +1,3 @@
-// descritores.cpp
-// Calcula os 25 descritores de cada folha (16 de forma e 9 de cor), usados pela rede neural e pelo agrupamento.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -14,14 +12,6 @@ using namespace std;
 // número de faixas do perfil e total de descritores
 const int NB_PERFIL = 10;
 const int N_DESC = 6 + NB_PERFIL + 9;
-
-// nome de cada descritor, na ordem do vetor
-const char* NOMES_DESC[N_DESC] = {
-    "aspecto", "extensao", "solidez", "circularidade", "rugosidade", "assimetria",
-    "perfil0", "perfil1", "perfil2", "perfil3", "perfil4",
-    "perfil5", "perfil6", "perfil7", "perfil8", "perfil9",
-    "R", "G", "B", "contraste", "fracVermelho", "fracLima", "brilho", "brilhoP95", "textura"
-};
 
 // posição de cada descritor no vetor, ordem importa
 enum Descritor {
@@ -368,12 +358,12 @@ static vector<uint8_t> mascaraInterior(vector<uint8_t>& mascara, int largura, in
 }
 
 // pixel vermelho (manchas do coleus)
-static bool ehVermelho(double matiz, double saturacao) {
+static bool Vermelho(double matiz, double saturacao) {
     return saturacao > SATURACAO_MIN && (matiz < MATIZ_VERMELHO_MAX || matiz > MATIZ_VERMELHO_MIN);
 }
 
 // pixel verde-limão
-static bool ehLima(double matiz, double saturacao, double valor) {
+static bool Verde(double matiz, double saturacao, double valor) {
     return saturacao > SATURACAO_MIN && matiz > MATIZ_LIMA_MIN && matiz < MATIZ_LIMA_MAX && valor > VALOR_LIMA_MIN;
 }
 
@@ -400,10 +390,10 @@ static void descritoresCor(vector<double>& descritor, vector<CorPixel>& cores, v
 
         double matiz, saturacao, valor;
         rgbParaHsv(cores[i].vermelho, cores[i].verde, cores[i].azul, matiz, saturacao, valor);
-        if (ehVermelho(matiz, saturacao)) {
+        if (Vermelho(matiz, saturacao)) {
             quantidade_vermelho++;
         }
-        if (ehLima(matiz, saturacao, valor)) {
+        if (Verde(matiz, saturacao, valor)) {
             quantidade_lima++;
         }
     }
@@ -411,6 +401,7 @@ static void descritoresCor(vector<double>& descritor, vector<CorPixel>& cores, v
         return;
     }
 
+    // cor média da folha
     descritor[D_COR_R] = soma_vermelho / quantidade_pixels;
     descritor[D_COR_G] = soma_verde / quantidade_pixels;
     descritor[D_COR_B] = soma_azul / quantidade_pixels;
@@ -475,6 +466,7 @@ vector<double> calcularDescritores(ImagemRGB& imagem, Folha& folha, CorFundo& fu
         return descritor;
     }
 
+    // gira a folha e calcula os descritores de forma
     Alinhamento alinhamento = alinharFolha(pixels);
     descritoresForma(descritor, folha, alinhamento);
 
@@ -511,19 +503,8 @@ vector<double> calcularDescritores(ImagemRGB& imagem, Folha& folha, CorFundo& fu
         }
     }
 
+    // descritores de cor e textura dentro da região
     descritoresCor(descritor, cores, cinza, regiao);
-
-    bool tem_pixels = false;
-    for (int i = 0; i < (int)regiao.size(); i++) {
-        if (regiao[i]) {
-            tem_pixels = true;
-            break;
-        }
-    }
-    if (!tem_pixels) {
-        return descritor;
-    }
-
     descritor[D_TEXTURA] = calcularTextura(cinza, regiao, largura, altura, alinhamento.comprimento);
     return descritor;
 }
