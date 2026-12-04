@@ -1,7 +1,3 @@
-// agrupamento.cpp
-// Ferramenta de rotulagem. A mesma folha física aparece em várias fotos; este arquivo junta as
-// folhas de formato parecido em grupos (agrupamento hierárquico) para que a espécie seja informada
-// uma vez por grupo, e não foto a foto. Gera as folhas de contato saida/grupo_NN.bmp e os CSVs.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -18,39 +14,38 @@
 
 using namespace std;
 
-const int AG_LADO_MINIATURA = 200;    // lado da miniatura de cada folha, em pixels
-const int AG_FAIXA_TEXTO = 34;        // faixa com o texto abaixo da miniatura
+const int AG_LADO_MINIATURA = 200; // lado da miniatura, em pixels
+const int AG_FAIXA_TEXTO = 34; // faixa do texto
 const int AG_MARGEM = 6;
-const int AG_POR_LINHA = 7;           // miniaturas por linha na folha de contato
+const int AG_POR_LINHA = 7; // miniaturas por linha
 
-// pesos de cada parte do vetor de forma na distancia entre duas folhas
-const double AG_PESO_ESCALARES = 1.0; // aspecto, extensao, solidez, circularidade, rugosidade, assimetria
-const double AG_PESO_PERFIL = 0.5;    // cada uma das 10 faixas do perfil de largura
-const double AG_PESO_AREA = 2.0;      // log da area relativa (ponha 0 se a distancia da camera variar entre fotos)
+// pesos de cada medida na distância
+const double AG_PESO_ESCALARES = 1.0; // medidas escalares de forma
+const double AG_PESO_PERFIL = 0.5; // faixas do perfil
+const double AG_PESO_AREA = 2.0; // área relativa
 
-// uma folha encontrada em alguma foto, com o que o agrupamento precisa dela
+// folha usada no agrupamento
 struct FolhaAg {
     string arquivo;
-    string etiqueta;         // texto da miniatura, com os ultimos 6 caracteres do nome + " L" + numero da folha
-    int foto = 0;            // posicao da foto na ordem alfabetica
-    int indice = 0;          // numero da folha na foto (1..n), o mesmo desenhado em saida/*_fronteira.bmp
-    vector<double> forma;    // vetor de forma (padronizado em padronizarForma)
+    string etiqueta; // texto da miniatura
+    int foto = 0; // posição da foto
+    int indice = 0; // número da folha na foto
+    vector<double> forma; // vetor de forma padronizado
     ImagemRGB miniatura;
 };
 
-// uma união do agrupamento hierárquico
+// uma união de dois grupos
 struct Fusao {
-    int grupo_destino, grupo_origem; // o grupo origem passa para dentro do grupo destino
+    int grupo_destino, grupo_origem; // a origem entra no destino
     double distancia;
 };
 
-// verdadeiro se o texto não é vazio e tem só dígitos
+// verdadeiro se o texto tem so digitos
 static bool soDigitos(const string& texto) {
     return !texto.empty() && texto.find_first_not_of("0123456789") == string::npos;
 }
 
-// le um CSV separado por ';' e devolve as linhas ja divididas em 3 campos sem espacos
-// (linhas vazias ou iniciadas por '#' sao ignoradas)
+// lê um csv em linhas de 3 campos
 static vector<vector<string>> lerCsv(istream& entrada, bool aceitar_virgula) {
     vector<vector<string>> linhas;
     string linha;
@@ -69,7 +64,7 @@ static vector<vector<string>> lerCsv(istream& entrada, bool aceitar_virgula) {
         vector<string> campos(3);
         for (string& campo : campos) {
             getline(leitor, campo, ';');
-            // tira espaços do início e do fim do campo
+            // tira os espaços do campo
             size_t inicio = campo.find_first_not_of(" \t\r\n\v\f");
             size_t fim = campo.find_last_not_of(" \t\r\n\v\f");
             if (inicio == string::npos) {
@@ -83,7 +78,7 @@ static vector<vector<string>> lerCsv(istream& entrada, bool aceitar_virgula) {
     return linhas;
 }
 
-// nomes dos arquivos .bmp do diretório, em ordem alfabética
+// arquivos .bmp do diretorio, em ordem
 static vector<string> listarBmps(const string& diretorio) {
     vector<string> nomes;
     for (auto& entrada : filesystem::directory_iterator(diretorio)) {
@@ -99,9 +94,7 @@ static vector<string> listarBmps(const string& diretorio) {
     return nomes;
 }
 
-// Recorta a folha, tira o fundo (branco) e gira para que o eixo principal fique
-// na horizontal, com o lado mais fino sempre do mesmo lado (mesma convencao de descritores.cpp)
-// assim a mesma folha aparece com a mesma orientacao nas fotos
+// recorta a folha e a gira sempre na mesma orientação
 static ImagemRGB miniaturaAlinhada(ImagemRGB& imagem, Folha& folha, int lado) {
     ImagemRGB saida;
     saida.largura = lado;
@@ -114,7 +107,7 @@ static ImagemRGB miniaturaAlinhada(ImagemRGB& imagem, Folha& folha, int lado) {
         return saida;
     }
 
-    // centroide e caixa envolvente
+    // centro e caixa envolvente
     double centro_x = 0, centro_y = 0;
     int x_minimo = pixels[0].x, x_maximo = pixels[0].x, y_minimo = pixels[0].y, y_maximo = pixels[0].y;
     for (int i = 0; i < quantidade; i++) {
@@ -128,7 +121,7 @@ static ImagemRGB miniaturaAlinhada(ImagemRGB& imagem, Folha& folha, int lado) {
     centro_x /= quantidade;
     centro_y /= quantidade;
 
-    // ângulo do eixo principal (momentos de segunda ordem)
+    // angulo do eixo principal
     double momento_xx = 0, momento_yy = 0, momento_xy = 0;
     for (int i = 0; i < quantidade; i++) {
         double deslocamento_x = pixels[i].x - centro_x;
@@ -141,7 +134,7 @@ static ImagemRGB miniaturaAlinhada(ImagemRGB& imagem, Folha& folha, int lado) {
     double cosseno = cos(angulo);
     double seno = sin(angulo);
 
-    // projeta nos eixos principais (u = maior, v = menor) para achar o lado mais fino
+    // acha o lado mais fino
     double assimetria = 0;
     for (Ponto& ponto : pixels) {
         double coordenada_u = (ponto.x - centro_x) * cosseno + (ponto.y - centro_y) * seno;
@@ -152,7 +145,7 @@ static ImagemRGB miniaturaAlinhada(ImagemRGB& imagem, Folha& folha, int lado) {
         sinal = -1.0;
     }
 
-    // limites da folha ja alinhada
+    // limites da folha alinhada
     double u_minimo = 1e18, u_maximo = -1e18, v_minimo = 1e18, v_maximo = -1e18;
     for (Ponto& ponto : pixels) {
         double coordenada_u = ((ponto.x - centro_x) * cosseno + (ponto.y - centro_y) * seno) * sinal;
@@ -164,11 +157,11 @@ static ImagemRGB miniaturaAlinhada(ImagemRGB& imagem, Folha& folha, int lado) {
     }
     double comprimento = u_maximo - u_minimo + 1;
     double largura = v_maximo - v_minimo + 1;
-    double escala = (lado - 8.0) / max(comprimento, largura);  // a folha ocupa a miniatura (4 px de margem)
+    double escala = (lado - 8.0) / max(comprimento, largura); // a folha ocupa a miniatura
     double u_centro = (u_minimo + u_maximo) / 2;
     double v_centro = (v_minimo + v_maximo) / 2;
 
-    // mascara da folha dentro da caixa envolvente
+    // mascara da folha
     int largura_caixa = x_maximo - x_minimo + 1;
     int altura_caixa = y_maximo - y_minimo + 1;
     vector<uint8_t> mascara((size_t)largura_caixa * altura_caixa, 0);
@@ -176,28 +169,26 @@ static ImagemRGB miniaturaAlinhada(ImagemRGB& imagem, Folha& folha, int lado) {
         mascara[(size_t)(pixels[i].y - y_minimo) * largura_caixa + (pixels[i].x - x_minimo)] = 1;
     }
 
-    // mapeamento inverso com 3x3 amostras por pixel de saida (suaviza a reducao),
-    // para cada pixel da miniatura, calcula de qual pixel da foto ele vem
+    // monta a miniatura com 3x3 amostras por pixel
     const int SUBAMOSTRAS = 3;
     for (int saida_y = 0; saida_y < lado; saida_y++) {
         for (int saida_x = 0; saida_x < lado; saida_x++) {
             int soma[3] = {0, 0, 0};
             for (int amostra_y = 0; amostra_y < SUBAMOSTRAS; amostra_y++) {
                 for (int amostra_x = 0; amostra_x < SUBAMOSTRAS; amostra_x++) {
-                    // posição (u, v) do ponto de amostragem na folha alinhada
+                    // posição na folha alinhada
                     double posicao_x = saida_x + (amostra_x + 0.5) / SUBAMOSTRAS;
                     double posicao_y = saida_y + (amostra_y + 0.5) / SUBAMOSTRAS;
                     double coordenada_u = (posicao_x - lado / 2.0) / escala + u_centro;
                     double coordenada_v = (posicao_y - lado / 2.0) / escala + v_centro;
-                    // rotação inversa, volta para as coordenadas (x, y) da foto
+                    // volta para a posição na foto
                     double u_espelhado = coordenada_u * sinal;
                     double deslocamento_x = u_espelhado * cosseno - coordenada_v * seno;
                     double deslocamento_y = u_espelhado * seno + coordenada_v * cosseno;
                     int origem_x = (int)lround(centro_x + deslocamento_x);
                     int origem_y = (int)lround(centro_y + deslocamento_y);
-                    bool dentro = origem_x >= x_minimo && origem_x <= x_maximo && origem_y >= y_minimo && origem_y <= y_maximo
-                                  && mascara[(size_t)(origem_y - y_minimo) * largura_caixa + (origem_x - x_minimo)];
-                    // fora da folha conta como branco
+                    bool dentro = origem_x >= x_minimo && origem_x <= x_maximo && origem_y >= y_minimo && origem_y <= y_maximo && mascara[(size_t)(origem_y - y_minimo) * largura_caixa + (origem_x - x_minimo)];
+                    // fora da folha é branco
                     if (dentro) {
                         uint8_t* pixel = imagem.pixel(origem_x, origem_y);
                         soma[0] += pixel[0];
@@ -219,10 +210,8 @@ static ImagemRGB miniaturaAlinhada(ImagemRGB& imagem, Folha& folha, int lado) {
     return saida;
 }
 
-// segmenta cada foto, descreve cada folha e guarda a miniatura (a foto em si e
-// descartada em seguida, para economizar memoria)
-static void coletarFolhas(const string& diretorio, int limiar_segmentacao,
-                          vector<string>& fotos, vector<FolhaAg>& folhas) {
+// segmenta as fotos e guarda forma e miniatura de cada folha
+static void coletarFolhas(const string& diretorio, int limiar_segmentacao, vector<string>& fotos, vector<FolhaAg>& folhas) {
     fotos = listarBmps(diretorio);
 
     for (int f = 0; f < (int)fotos.size(); f++) {
@@ -235,7 +224,7 @@ static void coletarFolhas(const string& diretorio, int limiar_segmentacao,
         ResultadoAnalise analise = analisarImagem(imagem, limiar_segmentacao, true);
         CorFundo fundo = estimarFundo(imagem, analise.folhas);
 
-        // últimos 6 caracteres do nome da foto, em maiúsculas (usados na etiqueta)
+        // final do nome da foto, para a etiqueta
         string nome_sem_extensao = filesystem::path(fotos[f]).stem().string();
         string final_nome = nome_sem_extensao;
         if (final_nome.size() > 6) {
@@ -255,7 +244,7 @@ static void coletarFolhas(const string& diretorio, int limiar_segmentacao,
             folha_agrupamento.indice = i + 1;
             folha_agrupamento.etiqueta = final_nome + " L" + to_string(i + 1);
 
-            // so as medidas de forma (sem cor), mais o tamanho relativo da folha
+            // medidas de forma + area relativa
             folha_agrupamento.forma.assign(descritor.begin(), descritor.begin() + 6 + NB_PERFIL);
             double area_relativa = (double)folha.pixels.size() / ((double)imagem.largura * imagem.altura);
             folha_agrupamento.forma.push_back(log(max(area_relativa, 1e-9)));
@@ -266,7 +255,7 @@ static void coletarFolhas(const string& diretorio, int limiar_segmentacao,
     }
 }
 
-// padroniza cada medida (media 0, desvio 1) e devolve o peso de cada uma
+// padroniza as medidas e devolve os pesos
 static vector<double> padronizarForma(vector<FolhaAg>& folhas) {
     int quantidade = (int)folhas.size();
     int quantidade_medidas = (int)folhas[0].forma.size();
@@ -287,7 +276,7 @@ static vector<double> padronizarForma(vector<FolhaAg>& folhas) {
             folhas[i].forma[k] = (folhas[i].forma[k] - media) / desvio;
         }
 
-        // posições 0..5 = escalares, 6..15 = perfil, 16 = área
+        // escalares, perfil e área
         if (k < 6) {
             pesos[k] = AG_PESO_ESCALARES;
         } else if (k < 6 + NB_PERFIL) {
@@ -299,7 +288,7 @@ static vector<double> padronizarForma(vector<FolhaAg>& folhas) {
     return pesos;
 }
 
-// distância euclidiana ponderada entre os vetores de forma de duas folhas
+// distancia ponderada entre duas folhas
 static double distanciaForma(const FolhaAg& folha_a, const FolhaAg& folha_b, const vector<double>& pesos) {
     double soma = 0, total = 0;
     for (int k = 0; k < (int)pesos.size(); k++) {
@@ -313,12 +302,12 @@ static double distanciaForma(const FolhaAg& folha_a, const FolhaAg& folha_b, con
     return sqrt(soma / total);
 }
 
-// une sempre os dois grupos mais proximos (distancia media entre suas folhas)
-// folhas da mesma foto nunca ficam juntas. Devolve as unioes em ordem de distancia
+// agrupamento hierarquico
+// folhas da mesma foto nunca se juntam
 static vector<Fusao> agruparHierarquico(const vector<vector<double>>& distancias_iniciais, const vector<int>& foto_de) {
     int quantidade = (int)distancias_iniciais.size();
     vector<vector<double>> distancias = distancias_iniciais;
-    // pares que não podem ser unidos (têm folhas da mesma foto)
+    // pares da mesma foto
     vector<vector<char>> bloqueado(quantidade, vector<char>(quantidade, 0));
     for (int i = 0; i < quantidade; i++) {
         for (int j = i + 1; j < quantidade; j++) {
@@ -333,7 +322,7 @@ static vector<Fusao> agruparHierarquico(const vector<vector<double>>& distancias
     vector<Fusao> fusoes;
 
     while (true) {
-        // procura o par de grupos ativos mais próximo que não esteja bloqueado
+        // par de grupos mais proximo
         int melhor_i = -1, melhor_j = -1;
         double melhor = 1e300;
         for (int i = 0; i < quantidade; i++) {
@@ -352,12 +341,12 @@ static vector<Fusao> agruparHierarquico(const vector<vector<double>>& distancias
             }
         }
         if (melhor_i < 0) {
-            break; // so restam pares bloqueados
+            break; // restam apenas pares bloqueados
         }
 
         fusoes.push_back({melhor_i, melhor_j, melhor});
 
-        // distância do novo grupo aos demais = média ponderada pelos tamanhos
+        // distancia média do novo grupo
         for (int k = 0; k < quantidade; k++) {
             if (!ativo[k] || k == melhor_i || k == melhor_j) {
                 continue;
@@ -373,8 +362,7 @@ static vector<Fusao> agruparHierarquico(const vector<vector<double>>& distancias
     return fusoes;
 }
 
-// corta no maior salto de distancia entre unioes seguidas; antes dele estao as
-// repeticoes da mesma folha, depois as folhas diferentes. Sobra no maximo n/2 grupos.
+// escolhe o corte no maior salto de distância
 static double escolherLimiarAutomatico(const vector<Fusao>& fusoes, int quantidade_folhas) {
     int total_fusoes = (int)fusoes.size();
     if (total_fusoes == 0) {
@@ -400,11 +388,11 @@ static double escolherLimiarAutomatico(const vector<Fusao>& fusoes, int quantida
     if (escolhido < 0) {
         escolhido = total_fusoes / 2;
     }
-    // limiar no meio do salto escolhido
+    // meio do salto escolhido
     return (fusoes[escolhido].distancia + fusoes[escolhido + 1].distancia) / 2;
 }
 
-// aplica as fusoes ate o limiar e devolve os grupos, do maior para o menor
+// aplica as uniões até o limiar e devolve os grupos
 static vector<vector<int>> cortarGrupos(const vector<Fusao>& fusoes, int quantidade_folhas, double limiar) {
     vector<vector<int>> membros(quantidade_folhas);
     for (int i = 0; i < quantidade_folhas; i++) {
@@ -413,7 +401,7 @@ static vector<vector<int>> cortarGrupos(const vector<Fusao>& fusoes, int quantid
 
     for (const Fusao& fusao : fusoes) {
         if (fusao.distancia > limiar) {
-            break;   // as distancias estao em ordem crescente
+            break; // distancias em ordem crescente
         }
         membros[fusao.grupo_destino].insert(membros[fusao.grupo_destino].end(), membros[fusao.grupo_origem].begin(), membros[fusao.grupo_origem].end());
         membros[fusao.grupo_origem].clear();
@@ -433,7 +421,7 @@ static vector<vector<int>> cortarGrupos(const vector<Fusao>& fusoes, int quantid
     return grupos;
 }
 
-// monta uma imagem com as miniaturas de um grupo lado a lado (7 por linha), cada uma com sua etiqueta
+// monta a folha de contato do grupo
 static bool salvarFolhaDeContato(vector<FolhaAg>& folhas, const vector<int>& membros, const string& caminho) {
     int quantidade = (int)membros.size();
     int colunas = min(quantidade, AG_POR_LINHA);
@@ -450,7 +438,7 @@ static bool salvarFolhaDeContato(vector<FolhaAg>& folhas, const vector<int>& mem
 
     for (int i = 0; i < quantidade; i++) {
         FolhaAg& folha = folhas[membros[i]];
-        // canto superior esquerdo da célula i
+        // canto da célula
         int canto_x = AG_MARGEM + (i % AG_POR_LINHA) * largura_celula;
         int canto_y = AG_MARGEM + (i / AG_POR_LINHA) * altura_celula;
 
@@ -460,7 +448,7 @@ static bool salvarFolhaDeContato(vector<FolhaAg>& folhas, const vector<int>& mem
                 if (y < AG_LADO_MINIATURA) {
                     copy_n(folha.miniatura.pixel(x, y), 3, destino);
                 } else {
-                    fill_n(destino, 3, 50);   // faixa escura do texto
+                    fill_n(destino, 3, 50);   // faixa do texto
                 }
             }
         }
@@ -469,9 +457,7 @@ static bool salvarFolhaDeContato(vector<FolhaAg>& folhas, const vector<int>& mem
     return salvarImagem(caminho, contato);
 }
 
-// Junta as folhas de formato parecido, para a especie ser informada uma vez por grupo
-// limiar_distancia define o quao diferentes as folhas de um grupo podem ser (0 = automatico)
-// (modo --agrupar)
+// modo --agrupar, gera os grupos e as folhas de contato
 int agruparFolhas(const string& diretorio, int limiar_segmentacao, double limiar_distancia) {
     if (!filesystem::exists(diretorio)) {
         cout << "Diretorio '" << diretorio << "' nao encontrado" << endl;
@@ -491,7 +477,7 @@ int agruparFolhas(const string& diretorio, int limiar_segmentacao, double limiar
 
     vector<double> pesos = padronizarForma(folhas);
 
-    // matriz de distâncias entre todas as folhas
+    // distancias entre todas as folhas
     vector<vector<double>> distancias_iniciais(quantidade, vector<double>(quantidade, 0.0));
     vector<int> foto_de(quantidade);
     for (int i = 0; i < quantidade; i++) {
@@ -511,7 +497,7 @@ int agruparFolhas(const string& diretorio, int limiar_segmentacao, double limiar
     vector<vector<int>> grupos = cortarGrupos(fusoes, quantidade, limiar);
     int total_grupos = (int)grupos.size();
 
-    // número do grupo (1..total_grupos) de cada folha
+    // grupo de cada folha
     vector<int> grupo_de(quantidade, 0);
     for (int g = 0; g < total_grupos; g++) {
         for (int i : grupos[g]) {
@@ -519,7 +505,7 @@ int agruparFolhas(const string& diretorio, int limiar_segmentacao, double limiar
         }
     }
 
-    // bloco próprio para que o arquivo seja fechado (gravado) logo ao final
+    // bloco para fechar o arquivo logo
     {
         ofstream arquivo_grupos("saida/grupos.csv");
         arquivo_grupos << "arquivo;indice;grupo\n";
@@ -528,7 +514,7 @@ int agruparFolhas(const string& diretorio, int limiar_segmentacao, double limiar
         }
     }
 
-    // um grupo por linha (especie em branco) e uma folha de contato por grupo
+    // um grupo por linha e uma folha de contato por grupo
     ofstream arquivo_especies("saida/especies_grupos.csv");
     arquivo_especies << "# Preencha a coluna 'especie' de cada grupo (Folhado, Araca, Quaresmeira, Pessegueiro, Coleus, Uva do mato).\n";
     arquivo_especies << "# Confira em saida/grupo_NN.bmp: cada miniatura e a MESMA folha numa foto (texto = fim do nome da foto + L + numero da folha).\n";
@@ -550,7 +536,7 @@ int agruparFolhas(const string& diretorio, int limiar_segmentacao, double limiar
         ostringstream texto_diametro;
         texto_diametro << fixed << setprecision(3) << diametro;
         arquivo_especies << (g + 1) << ";;" << membros.size() << ";" << fotos_do_grupo.size() << ";" << texto_diametro.str() << "\n";
-        // nome da imagem com 2 dígitos (grupo_01.bmp, grupo_02.bmp...)
+        // nome com 2 dígitos
         string numero = to_string(g + 1);
         if (numero.size() < 2) {
             numero = "0" + numero;
@@ -565,9 +551,7 @@ int agruparFolhas(const string& diretorio, int limiar_segmentacao, double limiar
     return 0;
 }
 
-// junta saida/grupos.csv (arquivo;indice;grupo) com saida/especies_grupos.csv
-// (grupo;especie;...) e grava rotulos_grupos.csv (arquivo;indice;especie;grupo)
-// (modo --aplicar-grupos)
+// modo --aplicar-grupos, gera rotulos_grupos.csv
 int aplicarEspeciesDosGrupos(const string& csv_grupos, const string& csv_especies, const string& saida) {
     ifstream arquivo_especies(csv_especies);
     if (!arquivo_especies) {
@@ -575,11 +559,11 @@ int aplicarEspeciesDosGrupos(const string& csv_grupos, const string& csv_especie
         return 1;
     }
 
-    // espécie informada para cada grupo
+    // espécie de cada grupo
     map<int, int> especie_por_grupo;
     for (const vector<string>& campos : lerCsv(arquivo_especies, true)) {
         if (!soDigitos(campos[0])) {
-            continue;   // cabecalho ou linha estranha
+            continue; // cabeçalho
         }
         int grupo = atoi(campos[0].c_str());
         int especie = indiceEspecie(campos[1]);
@@ -598,14 +582,14 @@ int aplicarEspeciesDosGrupos(const string& csv_grupos, const string& csv_especie
     arquivo_saida << "# gerado por --aplicar-grupos: arquivo;indice;especie;grupo\n";
     arquivo_saida << "arquivo;indice;especie;grupo\n";
 
-    // cada folha recebe a espécie do seu grupo (grupos sem espécie são pulados)
+    // cada folha recebe a espécie do grupo
     int escritas = 0;
     for (const vector<string>& campos : lerCsv(arquivo_grupos, false)) {
         const string& arquivo = campos[0];
         const string& indice = campos[1];
         const string& grupo_texto = campos[2];
         if (!soDigitos(indice) || !soDigitos(grupo_texto)) {
-            continue;   // cabecalho
+            continue; // cabeçalho
         }
 
         int grupo = atoi(grupo_texto.c_str());

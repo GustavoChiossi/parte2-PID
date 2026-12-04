@@ -1,6 +1,3 @@
-// main.cpp
-// Ponto de entrada. Lê os argumentos e escolhe o modo de execução (uma imagem, lote,
-// treino, agrupamento ou aplicação dos grupos). Desenha e salva os resultados.
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -9,8 +6,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
-// os demais arquivos são incluídos aqui (só o main.cpp é compilado);
-// a ordem importa, pois cada arquivo usa estruturas e funções dos anteriores
+
 #include "pipeline.cpp"
 #include "imagem.cpp"
 #include "descritores.cpp"
@@ -24,12 +20,12 @@ using namespace std;
 
 namespace fs = filesystem;
 
-// nome da espécie (ou só a numeração, se ainda não há modelo treinado)
+// nome da espécie ou numeração se ainda não tem modelo treinad)
 string nomeEspecie(int especie) {
     return especie >= 0 ? NOMES_ESPECIES[especie] : "?";
 }
 
-// texto escrito sobre a folha, com o número (a partir de 1) e a espécie em maiúsculas sem acento
+// texto escrito sobre a folha com o numero a partir de 1
 string textoRotulo(int indice_folha, int especie) {
     string texto = to_string(indice_folha + 1);
     if (especie >= 0) {
@@ -38,7 +34,7 @@ string textoRotulo(int indice_folha, int especie) {
     return texto;
 }
 
-// centro de massa da folha (média das coordenadas dos pixels), onde o rótulo é escrito
+// centro de massa da folha (média das coordenadas dos pixels) onde o rotulo é escrito
 Ponto centroide(Folha& folha) {
     double soma_x = 0, soma_y = 0;
     for (int i = 0; i < (int)folha.pixels.size(); i++) {
@@ -49,8 +45,7 @@ Ponto centroide(Folha& folha) {
     return {(int)(soma_x / quantidade), (int)(soma_y / quantidade)};
 }
 
-// salvamento de uma cópia da imagem original com as fronteiras desenhadas
-// e o número + espécie escritos sobre cada folha
+// salvar imagem original com as fronteiras desenhadas e o numero mais espécie escritos
 void salvarResultado(ImagemRGB& imagem_original, Reconhecimento& reconhecimento, string nome_base) {
     ImagemRGB imagem_final = imagem_original;
     vector<Folha>& folhas = reconhecimento.analise.folhas;
@@ -70,7 +65,7 @@ void salvarResultado(ImagemRGB& imagem_original, Reconhecimento& reconhecimento,
     }
 }
 
-// processamento em sequencia das imagens presentes no diretorio "imagens" (modo --lote)
+// modo --lote, processamento em sequencia
 int rodarLote(int limiar, Classificador& classificador) {
     vector<fs::path> caminhos_imagens;
 
@@ -85,10 +80,10 @@ int rodarLote(int limiar, Classificador& classificador) {
         }
     }
 
-    // ordenação dos caminhos para manter uma ordem previsível de processamento
+    // ordenação dos caminhos para ter uma ordem previsível
     sort(caminhos_imagens.begin(), caminhos_imagens.end());
 
-    // criação arquivo CSV para armazenamento dos resultados
+    // criação arquivo csv para guardar os resultados
     fs::create_directories("saida");
     ofstream csv("saida/resultados.csv");
     csv << "arquivo;n_folhas;especie(pixels_fronteira)_por_folha\n";
@@ -126,7 +121,8 @@ int rodarLote(int limiar, Classificador& classificador) {
     return 0;
 }
 
-// lê os argumentos e executa o modo escolhido (sem argumentos de modo, analisa uma imagem)
+// leitura dos argumentos e execução do modo escolhido
+// sem nenhum argumento for passado pede para escolher uma imagem
 int main(int argc, char** argv) {
     string caminho_imagem;
     string caminho_modelo_rna = "modelo_rna.txt";
@@ -136,10 +132,10 @@ int main(int argc, char** argv) {
     bool treinar = false;
     bool agrupar = false;
     bool aplicar_grupos = false;
-    double limiar_distancia = 0;   // 0 = corte automatico do agrupamento
+    double limiar_distancia = 0; // 0 = corte automatico do agrupamento
     string caminho_especies_grupos = "saida/especies_grupos.csv";
 
-    // interpretação dos argumentos passados na execução do código
+    // interpretação dos argumentos
     for (int indice_argumento = 1; indice_argumento < argc; indice_argumento++) {
         string argumento = argv[indice_argumento];
 
@@ -148,7 +144,7 @@ int main(int argc, char** argv) {
         }
         else if (argumento == "--treinar") {
             treinar = true;
-            // caminho do CSV opcional logo após a opção
+            // caminho do csv opcional logo após a opção
             if (indice_argumento + 1 < argc && argv[indice_argumento + 1][0] != '-') {
                 caminho_rotulos = argv[++indice_argumento];
             }
@@ -179,7 +175,7 @@ int main(int argc, char** argv) {
 
     fs::create_directories("saida");
 
-    // treino, lê o CSV de rótulos + imagens/ e grava modelo_rna.txt
+    // treino, leitura do csv de rotulos + imagens/ e grava modelo_rna.txt
     if (treinar) {
         return treinarEAvaliar(caminho_rotulos, "imagens", caminho_modelo_rna, limiar);
     }
@@ -228,7 +224,7 @@ int main(int argc, char** argv) {
     cout << "Limiar usado: " << reconhecimento.analise.limiarUsado << endl;
     cout << "Folhas encontradas: " << quantidade_folhas << endl;
 
-    // exibição de cada folha por vez, Enter para avançar
+    // exibição de uma folha por vez, enter vai para a proxima
     for (int indice_folha = 0; indice_folha < quantidade_folhas; indice_folha++) {
         Folha& folha = folhas[indice_folha];
         int especie = reconhecimento.especies[indice_folha];
@@ -249,7 +245,7 @@ int main(int argc, char** argv) {
 
         string titulo_janela = "Folha " + to_string(indice_folha + 1) + " de " + to_string(quantidade_folhas) + " - " + nomeEspecie(especie) + " - fronteira: " + to_string(folha.contornoMorfologico.size()) + " pixels";
 
-        // Esc para a exibição
+        // esc para parar
         if (!exibir(imagem_visualizacao, titulo_janela)) {
             break;
         }

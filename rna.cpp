@@ -1,7 +1,3 @@
-// rna.cpp
-// Rede neural (MLP com uma camada oculta) que recebe os 25 descritores de uma folha e devolve
-// a probabilidade de cada espécie. São treinadas várias redes (comitê) e a resposta final é a
-// média delas. Também grava e lê o modelo treinado (modelo_rna.txt).
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -14,58 +10,57 @@
 
 using namespace std;
 
-// hiperparâmetros
+// parametros
 const int RNA_OCULTOS = 16;
-const int RNA_REDES = 5;              // tamanho do comitê
+const int RNA_REDES = 5; // tamanho do comitê
 const int RNA_EPOCAS = 600;
-const double RNA_TAXA = 0.01;         // taxa de aprendizado inicial
-const double RNA_QUEDA_TAXA = 0.9;    // a taxa cai linearmente até (1 - 0.9) = 10% do valor inicial
-const double RNA_DECAIMENTO = 0.002;  // regularização L2
-const double RNA_RUIDO = 0.15;        // desvio do ruído nas entradas padronizadas
+const double RNA_TAXA = 0.01; // taxa de aprendizado inicial
+const double RNA_QUEDA_TAXA = 0.9; // a taxa cai até 10% do valor inicial
+const double RNA_DECAIMENTO = 0.002; // regularização L2
+const double RNA_RUIDO = 0.15; // ruído nas entradas
 
-// Adam (otimizador que ajusta o passo de cada parâmetro individualmente)
+// parametros do otimizador Adam
 const double ADAM_BETA1 = 0.9;
 const double ADAM_BETA2 = 0.999;
 const double ADAM_EPSILON = 1e-8;
 
-// grupos desconhecidos (grupo < 0) recebem uma chave única a partir deste valor
+// chave dos grupos desconhecidos
 const long CHAVE_GRUPO_DESCONHECIDO = 1000000L;
 
-// dimensões da rede (N = entradas/descritores, H = neurônios ocultos, C = classes/espécies)
+// dimensões da rede (entradas, ocultos, classes)
 const int RNA_N = N_DESC;
 const int RNA_H = RNA_OCULTOS;
 const int RNA_C = N_ESPECIES;
 
-// parâmetros de uma rede, num vetor só, na ordem W1[H*N] | b1[H] | W2[C*H] | b2[C]
-// (W = pesos, b = vieses; RNA_B1, RNA_W2 e RNA_B2 são onde cada parte começa)
+// todos os parametros de uma rede ficam num vetor só (pesos e vieses)
 const int RNA_B1 = RNA_H * RNA_N;
 const int RNA_W2 = RNA_B1 + RNA_H;
 const int RNA_B2 = RNA_W2 + RNA_C * RNA_H;
 const int RNA_P = RNA_B2 + RNA_C;
 
-// posição de cada parâmetro no vetor
-static inline int idxW1(int oculto, int entrada) { return oculto * RNA_N + entrada; }  // peso entrada -> oculto
-static inline int idxB1(int oculto) { return RNA_B1 + oculto; }                        // viés do oculto
-static inline int idxW2(int saida, int oculto) { return RNA_W2 + saida * RNA_H + oculto; }  // peso oculto -> saída
-static inline int idxB2(int saida) { return RNA_B2 + saida; }                          // viés da saída
+// posição de cada parametro no vetor
+static inline int idxW1(int oculto, int entrada) { return oculto * RNA_N + entrada; } // peso entrada -> oculto
+static inline int idxB1(int oculto) { return RNA_B1 + oculto; } // viés do oculto
+static inline int idxW2(int saida, int oculto) { return RNA_W2 + saida * RNA_H + oculto; } // peso oculto -> saída
+static inline int idxB2(int saida) { return RNA_B2 + saida; } // viés da saída
 
-// uma rede = seu vetor de parâmetros
+// uma rede = seu vetor de parametros
 struct Rede {
     vector<double> parametros;
 };
 
-// modelo completo (padronização dos descritores + redes do comitê)
+// modelo completo (padronização + redes do comite)
 struct ModeloRNA {
     bool valido = false;
     vector<double> media, desvio;
     vector<Rede> redes;
 };
 
-// propagação, entrada[N] -> oculta[H] (camada oculta) -> probabilidades[C]
+// calcula as probabilidades de cada espécie
 static void propagar(const Rede& rede, const double* entrada, double* oculta, double* probabilidades) {
     const double* parametros = rede.parametros.data();
 
-    // camada oculta, soma ponderada das entradas + viés, passando pela tanh
+    // camada oculta (tanh)
     for (int j = 0; j < RNA_H; j++) {
         double soma = parametros[idxB1(j)];
         for (int k = 0; k < RNA_N; k++) {
@@ -74,7 +69,7 @@ static void propagar(const Rede& rede, const double* entrada, double* oculta, do
         oculta[j] = tanh(soma);
     }
 
-    // camada de saída, um valor (logit) por espécie
+    // camada de saída
     double maior = -1e300;
     for (int c = 0; c < RNA_C; c++) {
         double soma = parametros[idxB2(c)];
@@ -85,7 +80,7 @@ static void propagar(const Rede& rede, const double* entrada, double* oculta, do
         maior = max(maior, soma);
     }
 
-    // softmax (subtrai o maior logit para não estourar o exp)
+    // softmax, transforma em probabilidades
     double soma = 0;
     for (int c = 0; c < RNA_C; c++) {
         probabilidades[c] = exp(probabilidades[c] - maior);
@@ -98,7 +93,7 @@ static void propagar(const Rede& rede, const double* entrada, double* oculta, do
 
 // == treino
 
-// pesos iniciais aleatórios (gaussiana dividida pela raiz do nº de entradas da camada); vieses em 0
+// pesos iniciais aleatórios, vieses em 0
 template <typename Gerador>
 static Rede inicializarRede(Gerador& gerador) {
     normal_distribution<double> gauss(0.0, 1.0);
@@ -113,10 +108,9 @@ static Rede inicializarRede(Gerador& gerador) {
     return rede;
 }
 
-// retropropagação de uma amostra; soma o gradiente da entropia cruzada ponderada em gradiente
-static void acumularGradiente(const Rede& rede, const double* entrada, const double* oculta, const double* probabilidades,
-                              int classe, double peso, double soma_pesos, vector<double>& gradiente) {
-    // gradiente em relação aos logits = (probabilidade - alvo), ponderado pelo peso da amostra
+// retropropagação de uma amostra, soma o gradiente
+static void acumularGradiente(const Rede& rede, const double* entrada, const double* oculta, const double* probabilidades, int classe, double peso, double soma_pesos, vector<double>& gradiente) {
+    // erro na saída
     double delta_saida[RNA_C];
     for (int c = 0; c < RNA_C; c++) {
         double alvo = 0.0;
@@ -134,7 +128,7 @@ static void acumularGradiente(const Rede& rede, const double* entrada, const dou
         }
     }
 
-    // camada oculta, erro que volta de cada neurônio oculto (derivada da tanh = 1 - h^2)
+    // camada oculta
     for (int j = 0; j < RNA_H; j++) {
         double erro_oculto = 0;
         for (int c = 0; c < RNA_C; c++) {
@@ -148,7 +142,7 @@ static void acumularGradiente(const Rede& rede, const double* entrada, const dou
     }
 }
 
-// L2 nos pesos (não nos vieses), puxa os pesos para perto de zero e evita sobreajuste
+// regularização L2 nos pesos
 static void somarDecaimentoL2(const Rede& rede, vector<double>& gradiente) {
     for (int i = 0; i < RNA_B1; i++) {
         gradiente[i] += RNA_DECAIMENTO * rede.parametros[i];
@@ -158,16 +152,16 @@ static void somarDecaimentoL2(const Rede& rede, vector<double>& gradiente) {
     }
 }
 
-// memória do Adam (média móvel do gradiente e média móvel do gradiente ao quadrado)
+// memória do Adam
 struct EstadoAdam {
     vector<double> media_gradiente, media_quadrado;
     EstadoAdam() : media_gradiente(RNA_P, 0.0), media_quadrado(RNA_P, 0.0) {}
 };
 
-// um passo do Adam; a taxa de aprendizado diminui linearmente ao longo das épocas
+// um passo do Adam, com taxa decrescente
 static void passoAdam(Rede& rede, const vector<double>& gradiente, EstadoAdam& adam, int epoca) {
     double taxa = RNA_TAXA * (1.0 - RNA_QUEDA_TAXA * (double)epoca / RNA_EPOCAS);
-    // correção do viés das médias móveis (elas começam em zero)
+    // correção das medias moveis
     double correcao_media = 1.0 - pow(ADAM_BETA1, epoca);
     double correcao_quadrado = 1.0 - pow(ADAM_BETA2, epoca);
     for (int i = 0; i < RNA_P; i++) {
@@ -177,8 +171,7 @@ static void passoAdam(Rede& rede, const vector<double>& gradiente, EstadoAdam& a
     }
 }
 
-// treina uma rede com as amostras já padronizadas (entradas), suas classes e pesos
-// a cada época soma o gradiente de todas as amostras e dá um único passo
+// treina uma rede, com um passo por época
 static Rede treinarRede(const vector<vector<double>>& entradas, const vector<int>& classes, const vector<double>& peso, unsigned semente) {
     int total_amostras = (int)entradas.size();
     mt19937 gerador(semente);
@@ -201,7 +194,7 @@ static Rede treinarRede(const vector<vector<double>>& entradas, const vector<int
         fill(gradiente.begin(), gradiente.end(), 0.0);
 
         for (int i = 0; i < total_amostras; i++) {
-            // ruído gaussiano nas entradas, a rede vê versões levemente diferentes de cada folha
+            // ruído nas entradas
             for (int k = 0; k < RNA_N; k++) {
                 entrada[k] = entradas[i][k] + RNA_RUIDO * gauss(gerador);
             }
@@ -215,10 +208,7 @@ static Rede treinarRede(const vector<vector<double>>& entradas, const vector<int
     return rede;
 }
 
-// pesos das amostras = 1 / (tamanho do grupo) / (grupos da espécie).
-// grupo < 0 (desconhecido) conta como um grupo de uma amostra só.
-// Assim cada folha física pesa o mesmo (não importa em quantas fotos aparece)
-// e cada espécie pesa o mesmo no total.
+// peso de cada amostra, para cada folha fisica e cada espécie pesarem o mesmo
 static vector<double> pesosPorGrupo(const vector<Amostra>& amostras) {
     int total_amostras = (int)amostras.size();
 
@@ -247,7 +237,7 @@ static vector<double> pesosPorGrupo(const vector<Amostra>& amostras) {
 
 // == padronização
 
-// média e desvio de cada descritor (para deixar todos na mesma escala)
+// média e desvio de cada descritor
 static void calcularPadronizacao(const vector<Amostra>& amostras, ModeloRNA& modelo) {
     int total_amostras = (int)amostras.size();
     modelo.media.assign(N_DESC, 0.0);
@@ -262,11 +252,11 @@ static void calcularPadronizacao(const vector<Amostra>& amostras, ModeloRNA& mod
             double diferenca = amostras[i].descritor[k] - modelo.media[k];
             modelo.desvio[k] += diferenca * diferenca;
         }
-        modelo.desvio[k] = sqrt(modelo.desvio[k] / total_amostras) + 1e-9;  // + 1e-9 evita divisão por zero
+        modelo.desvio[k] = sqrt(modelo.desvio[k] / total_amostras) + 1e-9;  // evita divisão por zero
     }
 }
 
-// descritor[N] -> saida[N] padronizada (média 0, desvio 1)
+// padroniza um descritor (média 0, desvio 1)
 static void padronizar(const ModeloRNA& modelo, const double* descritor, double* saida) {
     for (int k = 0; k < RNA_N; k++) {
         saida[k] = (descritor[k] - modelo.media[k]) / modelo.desvio[k];
@@ -275,7 +265,7 @@ static void padronizar(const ModeloRNA& modelo, const double* descritor, double*
 
 // == interface
 
-// treina o comitê completo; a semente fixa torna o treino reproduzível
+// treina o comitê completo
 ModeloRNA treinarRNA(const vector<Amostra>& amostras, unsigned semente = 1) {
     ModeloRNA modelo;
     int total_amostras = (int)amostras.size();
@@ -293,7 +283,7 @@ ModeloRNA treinarRNA(const vector<Amostra>& amostras, unsigned semente = 1) {
     }
     vector<double> peso = pesosPorGrupo(amostras);
 
-    // cada rede do comitê começa de uma semente diferente
+    // cada rede começa de uma semente diferente
     for (int r = 0; r < RNA_REDES; r++) {
         modelo.redes.push_back(treinarRede(entradas, classes, peso, semente * 1000 + r));
     }
@@ -301,7 +291,7 @@ ModeloRNA treinarRNA(const vector<Amostra>& amostras, unsigned semente = 1) {
     return modelo;
 }
 
-// média das probabilidades das redes do comitê
+// média das probabilidades do comitê
 vector<double> probabilidadesRNA(const ModeloRNA& modelo, const vector<double>& descritor) {
     vector<double> media(RNA_C, 0.0);
     double entrada[RNA_N];
@@ -318,7 +308,7 @@ vector<double> probabilidadesRNA(const ModeloRNA& modelo, const vector<double>& 
     return media;
 }
 
-// espécie prevista; confianca = probabilidade da espécie vencedora
+// espécie prevista e sua confiança
 int classificarRNA(const ModeloRNA& modelo, const vector<double>& descritor, double* confianca = nullptr) {
     if (!modelo.valido) {
         return -1;
@@ -340,14 +330,14 @@ static void escreverValores(ostream& arquivo, const vector<double>& valores) {
     }
 }
 
-// lê "quantidade" valores para o vetor destino
+// leitura dos valores para o vetor destino
 static void lerValores(istream& arquivo, double* destino, int quantidade) {
     for (int i = 0; i < quantidade; i++) {
         arquivo >> destino[i];
     }
 }
 
-// grava o modelo em texto (cabeçalho, média, desvio e uma linha "rede" por rede do comitê)
+// grava o modelo em texto
 bool salvarRNA(const ModeloRNA& modelo, const string& caminho) {
     ofstream arquivo(caminho);
     if (!arquivo) {
@@ -368,8 +358,7 @@ bool salvarRNA(const ModeloRNA& modelo, const string& caminho) {
     return true;
 }
 
-// lê o modelo gravado por salvarRNA; fica inválido se o arquivo não existir
-// ou se as dimensões não baterem com as do programa
+// leitura do modelo gravado (inválido se não existir ou não bater)
 ModeloRNA carregarRNA(const string& caminho) {
     ModeloRNA modelo;
     ifstream arquivo(caminho);
@@ -377,7 +366,7 @@ ModeloRNA carregarRNA(const string& caminho) {
         return modelo;
     }
 
-    // cabeçalho no formato MODELO_RNA <versão> N <n> H <h> C <c> redes <quantidade>
+    // cabeçalho com as dimensões
     string cabecalho, versao, rotulo_n, rotulo_h, rotulo_c, rotulo_redes;
     int quantidade_entradas = 0, quantidade_ocultos = 0, quantidade_classes = 0, quantidade_redes = 0;
     arquivo >> cabecalho >> versao >> rotulo_n >> quantidade_entradas >> rotulo_h >> quantidade_ocultos >> rotulo_c >> quantidade_classes >> rotulo_redes >> quantidade_redes;
