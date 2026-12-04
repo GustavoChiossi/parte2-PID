@@ -5,9 +5,7 @@
 
 using namespace std;
 
-#ifndef M_PI
 #define M_PI 3.14159265358979323846
-#endif
 
 // número de faixas do perfil e total de descritores
 const int NB_PERFIL = 10;

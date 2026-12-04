@@ -1,58 +1,32 @@
-# Reconhecimento de espécies de folhas
+- Instalação das dependências (Ubuntu/Debian): sudo apt update sudo apt install g++ make pkg-config libopencv-dev
 
-Programa em C++17 que encontra as folhas em fotos de fundo claro, desenha a fronteira de cada uma e reconhece a espécie com uma rede neural: Folhado, Araçá, Quaresmeira, Pessegueiro, Coleus ou Uva do mato.
+- Compilação (ajustar a versão de opencv4 caso necessário):
+g++ -std=c++17 -O2 main.cpp -o main $(pkg-config --cflags --libs opencv4)
 
-## Requisitos (Ubuntu/Debian)
+- Segunda opção de compilação:
+g++ main.cpp -o main $(pkg-config --cflags opencv5) -lopencv_highgui -lopencv_imgcodecs -lopencv_core -lopencv_imgproc
 
-```bash
-sudo apt update
-sudo apt install g++ make pkg-config libopencv-dev
-```
 
-## Compilar e rodar
+- Uso:
 
-```bash
-make comp
-make run
-```
+Especificação do caminho da imagem (usa limiar 128):
+./main
+./main imagens/folha01.bmp
 
-As fotos devem estar em formato `.bmp`, na pasta `imagens/`. Os resultados são gravados em `saida/`.
+Análise da imagem usando um valor de limiar específico:
+./main -t 100 imagens/folha01.bmp
 
-## Outros modos
+Análise de todas as imagens presentes no diretório "imagens" (usa limiar 128)
+./main --lote
 
-| Comando | O que faz |
-|---|---|
-| `./main imagens/foto.bmp` | Analisa uma imagem (Enter avança, Esc para) |
-| `./main --lote` | Analisa todas as imagens de `imagens/` |
-| `./main --treinar` | Treina a rede com `rotulos_grupos.csv` e grava `modelo_rna.txt` |
-| `./main --agrupar` | Agrupa folhas parecidas para rotulagem |
-| `./main --aplicar-grupos` | Gera `rotulos_grupos.csv` a partir dos grupos |
+Análise de todas as imagens no diretório "imagens" usando um valor específico de limiar
+./main --lote -t 100
 
-Sem `modelo_rna.txt`, as folhas são apenas numeradas.
+Treino da rede com rotulos_grupos.csv (gera modelo_rna.txt)
+./main --treinar
 
-Opções: `-t N` (limiar da segmentação, padrão 128), `--modelo-rna arquivo` (outro modelo) e `--dist X` (distância do agrupamento, 0 = automático).
+Agrupamento das folhas para rotulagem
+./main --agrupar
 
-## Treinar do zero
-
-1. Rode `./main --agrupar`.
-2. Veja as imagens `saida/grupo_NN.bmp` e preencha a coluna `especie` de `saida/especies_grupos.csv`.
-3. Rode `./main --aplicar-grupos`.
-4. Rode `./main --treinar`.
-
-Não rode `--agrupar` de novo sem antes copiar o arquivo preenchido, pois ele é sobrescrito.
-
-## Arquivos
-
-| Arquivo | Função |
-|---|---|
-| `main.cpp` | Argumentos e modos de execução |
-| `pipeline.cpp` | Segmentação e fronteira |
-| `imagem.cpp` | Abre, exibe e salva imagens (OpenCV) |
-| `desenho.cpp` | Escreve textos sobre as imagens |
-| `descritores.cpp` | 25 medidas de forma e cor por folha |
-| `reconhecimento.cpp` | Lista de espécies e leitura dos rótulos |
-| `rna.cpp` | Rede neural |
-| `classificador.cpp` | Reconhecimento, treino e avaliação |
-| `agrupamento.cpp` | Agrupamento para rotulagem |
-
-O `main.cpp` inclui os demais com `#include`, portanto só ele é compilado.
+Geração do rotulos_grupos.csv a partir de saida/especies_grupos.csv preenchido 
+./main --aplicar-grupos
