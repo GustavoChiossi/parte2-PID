@@ -1,3 +1,6 @@
+// main.cpp
+// Ponto de entrada: lê os argumentos e escolhe o modo de execução (uma imagem, lote,
+// treino, agrupamento ou aplicação dos grupos). Desenha e salva os resultados.
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -6,6 +9,8 @@
 #include <iostream>
 #include <string>
 #include <vector>
+// os demais arquivos são incluídos aqui (só o main.cpp é compilado);
+// a ordem importa, pois cada arquivo usa estruturas e funções dos anteriores
 #include "pipeline.cpp"
 #include "imagem.cpp"
 #include "descritores.cpp"
@@ -24,12 +29,16 @@ string nomeEspecie(int especie) {
     return especie >= 0 ? NOMES_ESPECIES[especie] : "?";
 }
 
+// texto escrito sobre a folha: número (a partir de 1) + espécie em maiúsculas sem acento
 string textoRotulo(int indiceFolha, int especie) {
     string texto = to_string(indiceFolha + 1);
-    if (especie >= 0) texto += string(" ") + NOMES_ASCII[especie];
+    if (especie >= 0) {
+        texto += string(" ") + NOMES_ASCII[especie];
+    }
     return texto;
 }
 
+// centro de massa da folha (média das coordenadas dos pixels), onde o rótulo é escrito
 Ponto centroide(Folha& folha) {
     double somaX = 0, somaY = 0;
     for (int i = 0; i < (int)folha.pixels.size(); i++) {
@@ -61,7 +70,7 @@ void salvarResultado(ImagemRGB& imagemOriginal, Reconhecimento& reconhecimento, 
     }
 }
 
-// processamento em sequencia das imagens presentes no diretorio "imagens"
+// processamento em sequencia das imagens presentes no diretorio "imagens" (modo --lote)
 int rodarLote(int limiar, Classificador& classificador) {
     vector<fs::path> caminhosImagens;
 
@@ -117,6 +126,7 @@ int rodarLote(int limiar, Classificador& classificador) {
     return 0;
 }
 
+// lê os argumentos e executa o modo escolhido (sem argumentos de modo: analisa uma imagem)
 int main(int argc, char** argv) {
     string caminhoImagem;
     string caminhoModeloRna = "modelo_rna.txt";
@@ -138,6 +148,7 @@ int main(int argc, char** argv) {
         }
         else if (argumento == "--treinar") {
             treinar = true;
+            // caminho do CSV opcional logo após a opção
             if (indiceArgumento + 1 < argc && argv[indiceArgumento + 1][0] != '-') {
                 caminhoRotulos = argv[++indiceArgumento];
             }
@@ -161,6 +172,7 @@ int main(int argc, char** argv) {
             limiar = atoi(argv[++indiceArgumento]);
         }
         else {
+            // qualquer outro argumento é o caminho da imagem
             caminhoImagem = argumento;
         }
     }
@@ -194,6 +206,7 @@ int main(int argc, char** argv) {
         return rodarLote(limiar, classificador);
     }
 
+    // modo de uma imagem: pede o caminho se não foi passado
     if (caminhoImagem == "") {
         cout << "Caminho da imagem: ";
         getline(cin, caminhoImagem);
@@ -227,7 +240,9 @@ int main(int argc, char** argv) {
         escreverRotulos(imagemVisualizacao, rotulo);
 
         cout << "  Folha " << (indiceFolha + 1) << ": " << nomeEspecie(especie);
-        if (especie >= 0) cout << " (confianca " << (int)(reconhecimento.confianca[indiceFolha] * 100) << "%)";
+        if (especie >= 0) {
+            cout << " (confianca " << (int)(reconhecimento.confianca[indiceFolha] * 100) << "%)";
+        }
         cout << " | " << folha.contornoMorfologico.size() << " pixels de fronteira";
         cout << " | seguidor: " << folha.fronteira.size();
         cout << " | area: " << folha.area << endl;

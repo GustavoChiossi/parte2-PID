@@ -1,3 +1,6 @@
+// imagem.cpp
+// Única parte que usa o OpenCV: abrir, exibir e salvar imagens. Internamente o projeto
+// trabalha com ImagemRGB (ordem R, G, B); o OpenCV usa a ordem B, G, R.
 #include <string>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/highgui.hpp>
@@ -28,7 +31,7 @@ bool abrirImagem(string caminho, ImagemRGB& imagemSaida) {
             uint8_t* pixelDestino = imagemSaida.pixel(x, y);
             pixelDestino[0] = pixelsOrigem[3 * x + 2]; // r
             pixelDestino[1] = pixelsOrigem[3 * x + 1]; // g
-            pixelDestino[2] = pixelsOrigem[3 * x + 0]; // g
+            pixelDestino[2] = pixelsOrigem[3 * x + 0]; // b
         }
     }
 
@@ -114,6 +117,7 @@ bool exibir(ImagemRGB& imagem, string& titulo) {
     janelaAtual = titulo;
     imshow(titulo, imagemBGR);
 
+    // espera uma tecla: 13/10 = Enter, 27 = Esc (outras teclas são ignoradas)
     while (true) {
         int tecla = waitKey(0);
         if (tecla == 13 || tecla == 10) {
