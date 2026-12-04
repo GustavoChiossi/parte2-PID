@@ -1,5 +1,3 @@
-// instruções de compilação e uso do programa presentes em README.md
-
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>

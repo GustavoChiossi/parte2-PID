@@ -40,8 +40,6 @@ Reconhecimento reconhecerImagem(ImagemRGB& imagem, int limiar, const Classificad
     return r;
 }
 
-// avaliação
-
 static long chaveDoGrupo(const Amostra& a, int i) {
     return a.grupo >= 0 ? a.grupo : 1000000L + i;
 }
@@ -89,7 +87,7 @@ int treinarEAvaliar(const string& csv, const string& diretorio, const string& sa
     cout << n << " folhas rotuladas" << endl;
     if (n < 4) return 1;
 
-    // grupos disponíveis? avisos que mudam a leitura do resultado
+    // grupos disponíveis?
     bool temGrupos = false;
     for (const Amostra& a : amostras) if (a.grupo >= 0) temGrupos = true;
 

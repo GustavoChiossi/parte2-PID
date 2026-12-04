@@ -22,6 +22,10 @@ struct CorFundo {
     double r = 255, g = 255, b = 255;
 };
 
+struct PontoD {
+    double x, y;
+};
+
 static double medianaDe(vector<double>& v) {
     if (v.empty()) return 0;
     size_t meio = v.size() / 2;
@@ -29,8 +33,8 @@ static double medianaDe(vector<double>& v) {
     return v[meio];
 }
 
-// cor do fundo = mediana dos pixels que não pertencem a nenhuma folha
-// usada para o balanço de branco (as fotos têm iluminações diferentes)
+// cor do fundo = mediana dos pixels que não pertencem a nenhuma folha usada para o balanço de branco
+// (as fotos têm iluminações diferentes)
 CorFundo estimarFundo(ImagemRGB& imagem, vector<Folha>& folhas) {
     vector<uint8_t> ocupado(imagem.largura * imagem.altura, 0);
 
@@ -59,10 +63,6 @@ CorFundo estimarFundo(ImagemRGB& imagem, vector<Folha>& folhas) {
     }
     return fundo;
 }
-
-struct PontoD {
-    double x, y;
-};
 
 static double produtoVetorial(PontoD o, PontoD a, PontoD b) {
     return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
@@ -147,8 +147,8 @@ vector<double> calcularDescritores(ImagemRGB& imagem, Folha& folha, CorFundo& fu
     }
     umedio /= n;
 
-    // assimetria: o lado mais fino fica em u positivo, assim o perfil não depende
-    // de qual extremidade (base/ápice) caiu primeiro
+    // assimetria: o lado mais fino fica em u positivo
+    // perfil não depende de qual extremidade (base/ápice) caiu primeiro
     double terceiro = 0;
     for (int i = 0; i < n; i++) terceiro += (u[i] - umedio) * (u[i] - umedio) * (u[i] - umedio);
     if (terceiro < 0) {
@@ -190,7 +190,7 @@ vector<double> calcularDescritores(ImagemRGB& imagem, Folha& folha, CorFundo& fu
     vector<uint8_t> mascara(larg * alt, 0);
     for (int i = 0; i < n; i++) mascara[(px[i].y - ymin) * larg + (px[i].x - xmin)] = 1;
 
-    // tabela de somas acumuladas: janela (2r+1)^2 toda dentro da folha => pixel interior
+    // tabela de somas acumuladas: janela (2r+1)^2 toda dentro da folha -> pixel interior
     int r = max(2, (int)(L / 50));
     vector<int> soma((larg + 1) * (alt + 1), 0);
     for (int y = 0; y < alt; y++) {
