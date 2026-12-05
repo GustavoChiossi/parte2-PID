@@ -24,9 +24,3 @@ Análise de todas as imagens no diretório "imagens" usando um valor específico
 
 Treino da rede com rotulos_grupos.csv (gera modelo_rna.txt)
 ./main --treinar
-
-Agrupamento das folhas para rotulagem
-./main --agrupar
-
-Geração do rotulos_grupos.csv a partir de saida/especies_grupos.csv preenchido 
-./main --aplicar-grupos

@@ -12,7 +12,6 @@
 #include "descritores.cpp"
 #include "desenho.cpp"
 #include "reconhecimento.cpp"
-#include "agrupamento.cpp"
 #include "rna.cpp"
 #include "classificador.cpp"
 
@@ -63,6 +62,22 @@ void salvarResultado(ImagemRGB& imagem_original, Reconhecimento& reconhecimento,
     if (!salvarImagem(caminho_saida, imagem_final)) {
         cout << "Erro salvamento de imagem " << caminho_saida << endl;
     }
+}
+
+// arquivos .bmp do diretorio, em ordem
+static vector<string> listarBmps(const string& diretorio) {
+    vector<string> nomes;
+    for (auto& entrada : filesystem::directory_iterator(diretorio)) {
+        string extensao = entrada.path().extension().string();
+        for (size_t i = 0; i < extensao.size(); i++) {
+            extensao[i] = (char)tolower((unsigned char)extensao[i]);
+        }
+        if (extensao == ".bmp") {
+            nomes.push_back(entrada.path().filename().string());
+        }
+    }
+    sort(nomes.begin(), nomes.end());
+    return nomes;
 }
 
 // modo --lote, processamento em sequencia
@@ -119,10 +134,6 @@ int main(int argc, char** argv) {
     int limiar = 128;
     bool execucao_lote = false;
     bool treinar = false;
-    bool agrupar = false;
-    bool aplicar_grupos = false;
-    double limiar_distancia = 0; // 0 = corte automatico do agrupamento
-    string caminho_especies_grupos = "saida/especies_grupos.csv";
 
     // interpretação dos argumentos
     for (int indice_argumento = 1; indice_argumento < argc; indice_argumento++) {
@@ -136,18 +147,6 @@ int main(int argc, char** argv) {
             // caminho do csv opcional logo após a opção
             if (indice_argumento + 1 < argc && argv[indice_argumento + 1][0] != '-') {
                 caminho_rotulos = argv[++indice_argumento];
-            }
-        }
-        else if (argumento == "--agrupar") {
-            agrupar = true;
-        }
-        else if (argumento == "--dist" && indice_argumento + 1 < argc) {
-            limiar_distancia = atof(argv[++indice_argumento]);
-        }
-        else if (argumento == "--aplicar-grupos") {
-            aplicar_grupos = true;
-            if (indice_argumento + 1 < argc && argv[indice_argumento + 1][0] != '-') {
-                caminho_especies_grupos = argv[++indice_argumento];
             }
         }
         else if (argumento == "--modelo-rna" && indice_argumento + 1 < argc) {
@@ -169,11 +168,6 @@ int main(int argc, char** argv) {
         return treinarEAvaliar(caminho_rotulos, "imagens", caminho_modelo_rna, limiar);
     }
 
-    // grupos -> rotulos, junta saida/grupos.csv com as especies preenchidas e grava rotulos_grupos.csv
-    if (aplicar_grupos) {
-        return aplicarEspeciesDosGrupos("saida/grupos.csv", caminho_especies_grupos, "rotulos_grupos.csv");
-    }
-
     // carrega a rede treinada
     Classificador classificador = carregarClassificador(caminho_modelo_rna);
     if (!classificador.valido()) {
@@ -181,11 +175,6 @@ int main(int argc, char** argv) {
         cout << "Execute  ./main --treinar  para gerar o modelo a partir de rotulos_grupos.csv." << endl;
     } else {
         cout << "Classificador: " << classificador.nome() << endl;
-    }
-
-    // agrupamento das folhas fisicas entre as fotos (rotulagem por grupo)
-    if (agrupar) {
-        return agruparFolhas("imagens", limiar, limiar_distancia);
     }
 
     if (execucao_lote) {
